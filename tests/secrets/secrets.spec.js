@@ -3,10 +3,43 @@ import { expect, test } from '@playwright/test';
 const enterExperience = async page => {
     await page.goto('/secrets');
     await expect(page.locator('canvas')).toBeVisible();
-    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Establishing link')).toHaveCount(0, { timeout: 20000 });
+    await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 };
+
+test('startup survives delayed shader completion without eager Works media', async ({ page }) => {
+    const pageErrors = [];
+    const worksImageRequests = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    page.on('request', request => {
+        if (request.url().includes('flexflow-public.jpg')) worksImageRequests.push(request.url());
+    });
+    await page.addInitScript(() => {
+        const completionStatus = 0x91b1;
+        const original = WebGL2RenderingContext.prototype.getProgramParameter;
+        WebGL2RenderingContext.prototype.getProgramParameter = function getProgramParameter(program, parameter) {
+            if (parameter === completionStatus) return false;
+            return original.call(this, program, parameter);
+        };
+    });
+    await page.route('**/flexflow-public.jpg', async route => {
+        await new Promise(resolve => setTimeout(resolve, 550));
+        await route.continue();
+    });
+
+    await page.goto('/secrets');
+    await expect(page.locator('canvas')).toBeVisible();
+    await expect(page.getByText('Establishing link')).toHaveCount(0, { timeout: 10000 });
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Talk to Unit-01' })).toBeVisible();
+    expect(worksImageRequests).toEqual([]);
+    expect(pageErrors).toEqual([]);
+    await page.getByRole('button', { name: 'works', exact: true }).click();
+    await expect.poll(() => worksImageRequests.length).toBe(1);
+});
 
 test('intro, spatial navigation, archive preview, and project detail work', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Environment, Lightformer, MeshReflectorMaterial } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { MathUtils, Vector3 } from 'three';
@@ -71,7 +71,7 @@ const SceneCamera = ({ aboutRevealed, intro, projectOpen, reducedMotion, section
     return null;
 };
 
-const Traveler = ({ assetManifest, companionReaction, intro, pointer, projectOpen, reducedMotion, section }) => {
+const Traveler = ({ assetManifest, intro, pointer, projectOpen, reducedMotion, section }) => {
     const { size } = useThree();
     const hero = useRef(null);
     const travelSpeed = useRef(1.35);
@@ -142,12 +142,15 @@ const Traveler = ({ assetManifest, companionReaction, intro, pointer, projectOpe
             <group ref={hero}>
                 <AnimatedAsset actionName={action} asset={assetManifest.hero} gesture={section === 'works' && !projectOpen && action !== 'run'} pointer={pointer} reducedMotion={reducedMotion} worldSpeedRef={travelSpeed} />
             </group>
-            <group position={[1.5, 0, 0.05]} visible={section === 'home' && !intro}>
-                <AnimatedAsset actionName={companionReaction % 2 ? 'sit' : companionReaction ? 'stand' : 'look'} asset={assetManifest.dog} reducedMotion={reducedMotion} />
-            </group>
         </>
     );
 };
+
+const Companion = ({ asset, reaction, reducedMotion }) => (
+    <group position={[1.5, 0, 0.05]}>
+        <AnimatedAsset actionName={reaction % 2 ? 'sit' : reaction ? 'stand' : 'look'} asset={asset} reducedMotion={reducedMotion} />
+    </group>
+);
 
 const SecretsScene = ({ aboutRevealed = false, assetManifest, companionReaction = 0, intro = false, pointer = [0, 0], projectImage, projectOpen = false, reducedMotion = false, section = 'home', selectedProject }) => (
     <>
@@ -155,18 +158,27 @@ const SecretsScene = ({ aboutRevealed = false, assetManifest, companionReaction 
         <fog args={['#020406', 12, 30]} attach="fog" />
         <StudioLighting />
         <SceneCamera aboutRevealed={aboutRevealed} intro={intro} projectOpen={projectOpen} reducedMotion={reducedMotion} section={section} />
-        <group visible={!intro}>
-            <mesh position-y={-0.018} receiveShadow rotation-x={-Math.PI / 2}>
-                <planeGeometry args={[45, 34]} />
-                <MeshReflectorMaterial blur={[180, 64]} color="#020506" depthScale={0.18} maxDepthThreshold={1.2} metalness={0.38} minDepthThreshold={0.55} mixBlur={0.9} mixStrength={0.26} mirror={0.08} resolution={256} roughness={0.72} />
-            </mesh>
-            <GroundEffect />
-        </group>
-        <Traveler assetManifest={assetManifest} companionReaction={companionReaction} intro={intro} pointer={pointer} projectOpen={projectOpen} reducedMotion={reducedMotion} section={section} />
-        <group visible={section === 'works'}>
-            <ProjectorEffect imageUrl={projectImage} position={[0, 0, -2.6]} project={selectedProject} />
-            <pointLight color="#59ffdd" distance={4} intensity={2.4} position={[0, 1, -2.6]} />
-        </group>
+        {!intro && (
+            <group>
+                <mesh position-y={-0.018} receiveShadow rotation-x={-Math.PI / 2}>
+                    <planeGeometry args={[45, 34]} />
+                    <MeshReflectorMaterial blur={[180, 64]} color="#020506" depthScale={0.18} maxDepthThreshold={1.2} metalness={0.38} minDepthThreshold={0.55} mixBlur={0.9} mixStrength={0.26} mirror={0.08} resolution={256} roughness={0.72} />
+                </mesh>
+                <GroundEffect />
+            </group>
+        )}
+        <Traveler assetManifest={assetManifest} intro={intro} pointer={pointer} projectOpen={projectOpen} reducedMotion={reducedMotion} section={section} />
+        {section === 'home' && !intro && (
+            <Suspense fallback={null}>
+                <Companion asset={assetManifest.dog} reaction={companionReaction} reducedMotion={reducedMotion} />
+            </Suspense>
+        )}
+        {section === 'works' && (
+            <group>
+                <ProjectorEffect imageUrl={projectImage} position={[0, 0, -2.6]} project={selectedProject} />
+                <pointLight color="#59ffdd" distance={4} intensity={2.4} position={[0, 1, -2.6]} />
+            </group>
+        )}
     </>
 );
 

@@ -1,6 +1,5 @@
-import { Component, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
-import { useProgress } from '@react-three/drei';
+import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import SecretsScene from './SecretsScene.jsx';
 import { validateAssetManifest } from '../runtime/assetManifest.js';
 import { getFrameLoop } from '../runtime/experienceState.js';
@@ -37,13 +36,6 @@ const FrameLoopController = ({ mode, viewKey }) => {
     return null;
 };
 
-const SceneLoadingStatus = ({ preparing }) => {
-    const { active } = useProgress();
-    return active || preparing
-        ? <div className="secrets-scene-status" role="status">Loading 3D scene…</div>
-        : null;
-};
-
 const ContextEvents = ({ onError }) => {
     const { gl } = useThree();
 
@@ -60,29 +52,19 @@ const ContextEvents = ({ onError }) => {
     return null;
 };
 
-const ScenePreparer = ({ onError, onReady }) => {
-    const { camera, gl, scene } = useThree();
+const InitialFrameSignal = ({ onReady }) => {
+    const signaled = useRef(false);
+    const readyFrame = useRef(0);
 
-    useEffect(() => {
-        let cancelled = false;
+    useFrame(() => {
+        if (signaled.current) return;
+        signaled.current = true;
+        readyFrame.current = window.requestAnimationFrame(onReady);
+    });
 
-        Promise.resolve()
-            .then(() => gl.compileAsync(scene, camera))
-            .then(() => {
-                if (!cancelled) {
-                    onReady();
-                }
-            })
-            .catch(error => {
-                if (!cancelled) {
-                    onError(error);
-                }
-            });
-
-        return () => {
-            cancelled = true;
-        };
-    }, [camera, gl, onError, onReady, scene]);
+    useEffect(() => () => {
+        window.cancelAnimationFrame(readyFrame.current);
+    }, []);
 
     return null;
 };
@@ -95,7 +77,7 @@ const ValidatedCanvas = ({ assetManifest, highQuality = true, onError, onReady, 
         reducedMotion: sceneProps.reducedMotion,
         visible: sceneProps.visible,
     }, motionActive);
-    const frameLoop = prepared ? requestedFrameLoop : 'never';
+    const frameLoop = prepared ? requestedFrameLoop : 'always';
     const dpr = /** @type {number | [number, number]} */ (highQuality ? [1, 1.5] : 1);
     const handlePrepared = useCallback(() => {
         setPrepared(true);
@@ -104,7 +86,6 @@ const ValidatedCanvas = ({ assetManifest, highQuality = true, onError, onReady, 
 
     return (
         <>
-            <SceneLoadingStatus preparing={!prepared} />
             <Canvas
                 camera={{ fov: 42, near: 0.1, far: 80, position: [0, 1.6, 6] }}
                 dpr={dpr}
@@ -130,7 +111,7 @@ const ValidatedCanvas = ({ assetManifest, highQuality = true, onError, onReady, 
                         selectedProject={selectedProject}
                         projectImage={projectImage}
                     />
-                    <ScenePreparer onError={onError} onReady={handlePrepared} />
+                    <InitialFrameSignal onReady={handlePrepared} />
                 </Suspense>
             </Canvas>
         </>

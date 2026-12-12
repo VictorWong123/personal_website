@@ -2,6 +2,8 @@
 
 The `/secrets` experience was rebuilt in December 2026 around a cinematic signal-room presentation. It now uses Home, Works, and About locations, a typed robot introduction, a looping scroll/touch project archive, a holographic project detail view, live WebAudio controls, interactive companion reactions, and event-based unlock progress. Phones are gated before the Three.js bundle or model files load. Desktop and iPad remain the supported targets.
 
+The introduction appears after the first WebGL frame. The legacy `compileAsync` readiness gate was removed. The companion loads on Home and project previews load in Works. During startup, keyboard users can select “Skip 3D scene” to open the HTML portfolio. After 12 seconds, a “Continue without 3D” button offers the same option.
+
 The prior point-and-click discovery implementation described below is retained as legacy review context. Its screenshots and measurements document the earlier version and should not be used as current visual acceptance evidence.
 
 ## Legacy discovery world
@@ -27,7 +29,7 @@ The manifest is `src/secrets/runtime/assetManifest.js`. Models use meters, Y up,
 
 Editable Blender sources, generators, maps, clean-export evidence, and saved Emanuel Lorenzo reference captures are in the sibling `3d-portfolio` production repository (`assets/hero`, `assets/dog`, `assets/environment`, `docs/reference`). All three packages passed review before being copied to `public/secrets/models`. They total **3,968,684 bytes**, including embedded maps. Authentic project captures have provenance in `3d-portfolio/assets/project-captures/README.md`. The interaction redesign reuses these assets and adds only a small procedural beacon and hover rings; no new dependency, paid API, or downloaded asset pack was needed.
 
-Shader programs prepare through `compileAsync` before scene readiness. Synchronous setup failures and promise rejections reach the HTML fallback. Static studio lighting is memoized, unused project captures are deferred, DPR is capped at 1.5 for desktop/iPad, reduced-motion idle rendering stops, and document visibility suspends the render loop. Hover feedback uses simple geometry, not an outline postprocessing pass.
+The legacy implementation prepared shader programs through `compileAsync` before scene readiness. Synchronous setup failures and promise rejections reached the HTML fallback. Static studio lighting was memoized, unused project captures were deferred, DPR was capped at 1.5 for desktop/iPad, reduced-motion idle rendering stopped, and document visibility suspended the render loop. Hover feedback used simple geometry, not an outline postprocessing pass.
 
 ## Verification
 

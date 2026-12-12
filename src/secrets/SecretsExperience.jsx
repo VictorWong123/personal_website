@@ -110,13 +110,14 @@ const Intro = ({ onComplete, reducedMotion }) => {
     );
 };
 
-const LoadingScreen = () => (
+const LoadingScreen = ({ onContinue, stalled }) => (
     <div className="secrets-boot" role="status">
         <p>Establishing link</p>
         <span>UNIT-01 // VISUAL CORE</span>
         <span>MAP MATRIX // ONLINE</span>
         <span>RIG TELEMETRY // SYNCING</span>
         <span>ARCHIVE // MOUNTED</span>
+        {stalled && <button onClick={onContinue} type="button">Continue without 3D</button>}
     </div>
 );
 
@@ -360,6 +361,7 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
     const visible = useDocumentVisibility();
     const [ready, setReady] = useState(false);
     const [failed, setFailed] = useState(false);
+    const [loadingStalled, setLoadingStalled] = useState(false);
     const [intro, setIntro] = useState(true);
     const [section, setSection] = useState('home');
     const [selectedProject, setSelectedProject] = useState(() => projects.find(project => project.title === 'FlexFlow') || projects[0]);
@@ -393,6 +395,12 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
         setArchiveArrived(true);
     }, [reducedMotion]);
 
+    useEffect(() => {
+        if (ready || failed) return undefined;
+        const timer = window.setTimeout(() => setLoadingStalled(true), 12000);
+        return () => window.clearTimeout(timer);
+    }, [failed, ready]);
+
     const unlock = useCallback(id => {
         setUnlocks(current => new Set([...current, id]));
     }, []);
@@ -406,6 +414,7 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
 
     const handleSceneError = useCallback(() => {
         setFailed(true);
+        setIntro(false);
     }, []);
 
     const navigate = useCallback(next => {
@@ -446,12 +455,20 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
         focusInterface();
     }, [focusInterface, settings.sound, unlock]);
 
+    const continueWithoutScene = useCallback(() => {
+        introDismissed.current = true;
+        setFailed(true);
+        setIntro(false);
+        unlock('home');
+        focusInterface();
+    }, [focusInterface, unlock]);
+
     const sceneProps = useMemo(() => ({
         assetManifest,
         companionReaction,
         aboutRevealed,
         highQuality: settings.quality,
-        intro: intro && ready,
+        intro,
         onError: handleSceneError,
         onReady: handleReady,
         pointer,
@@ -461,7 +478,7 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
         section,
         selectedProject,
         visible,
-    }), [aboutRevealed, assetManifest, captureUrls, companionReaction, handleReady, handleSceneError, intro, projectOpen, ready, reducedMotion, section, selectedProject, settings.quality, visible]);
+    }), [aboutRevealed, assetManifest, captureUrls, companionReaction, handleReady, handleSceneError, intro, projectOpen, reducedMotion, section, selectedProject, settings.quality, visible]);
 
     return (
         <div
@@ -478,17 +495,18 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
                 href="#secrets-interface"
                 onClick={event => {
                     event.preventDefault();
-                    if (intro) finishIntro();
+                    if (!ready) continueWithoutScene();
+                    else if (intro) finishIntro();
                     else focusInterface();
                 }}
             >
                 Skip 3D scene
             </a>
             {!failed && <div className="secrets-canvas-layer"><SecretsCanvas {...sceneProps} /></div>}
-            {!ready && !failed && <LoadingScreen />}
+            {!ready && !failed && <LoadingScreen onContinue={continueWithoutScene} stalled={loadingStalled} />}
             <Header inactive={intro && !failed} onNavigate={navigate} section={section} unlocks={unlocks} />
             <main id="secrets-interface" inert={intro && !failed ? true : undefined} ref={mainRef} tabIndex={-1}>
-                {section === 'home' && !projectOpen && !intro && (
+                {section === 'home' && !projectOpen && !intro && !failed && (
                     <HomeOverlay
                         onPet={greetCompanion}
                         onTalk={() => navigate('about')}
@@ -515,7 +533,7 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
                 )}
             </main>
             <SoundControls inactive={intro && !failed} onChange={setSettings} onUnlock={unlock} settings={settings} />
-            {intro && !failed && <Intro onComplete={finishIntro} reducedMotion={reducedMotion} />}
+            {intro && ready && !failed && <Intro onComplete={finishIntro} reducedMotion={reducedMotion} />}
         </div>
     );
 };
