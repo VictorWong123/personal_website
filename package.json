@@ -13,6 +13,7 @@
         "test:secrets": "node --test src/secrets/runtime/*.test.js",
         "typecheck:secrets": "tsc -p tsconfig.secrets.json",
         "lint:secrets": "eslint --config eslint.secrets.config.js src/secrets",
+        "models:pack": "node tools/secrets/pack_models.mjs",
         "test:e2e": "playwright test --config playwright.config.js"
     },
     "dependencies": {
@@ -38,6 +39,7 @@
         "eslint-plugin-react": "7.37.5",
         "eslint-plugin-react-hooks": "7.0.1",
         "globals": "16.5.0",
+        "meshoptimizer": "1.1.1",
         "postcss": "^8.5.6",
         "tailwindcss": "^4.1.11",
         "tailwindcss-cli": "^0.1.2",

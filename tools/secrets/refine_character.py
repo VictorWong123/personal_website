@@ -6,9 +6,9 @@ import bpy
 from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parents[2]
-INPUT = ROOT / "public/secrets/models/hooded-robot.glb"
+INPUT = ROOT / "assets/secrets/hooded-robot.glb"
 SOURCE = ROOT / "assets/secrets/hooded-robot-refined.blend"
-OUTPUT = ROOT / "public/secrets/models/hooded-robot-refined.glb"
+OUTPUT = ROOT / ".tmp/secrets-models/hooded-robot-refined.uncompressed.glb"
 
 
 def material(name, color, metallic=0.0, roughness=0.7):
@@ -332,6 +332,7 @@ def main():
     rebuild_idle(rig)
     rig.scale.x = .82
     SOURCE.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE))
     bpy.ops.export_scene.gltf(filepath=str(OUTPUT), export_format="GLB", export_animations=True, export_cameras=False, export_lights=False, export_yup=True)
 
