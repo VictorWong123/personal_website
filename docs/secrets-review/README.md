@@ -1,4 +1,10 @@
-# Secrets discovery world
+# Secrets 3D portfolio
+
+The `/secrets` experience was rebuilt in December 2026 around a cinematic signal-room presentation. It now uses Home, Works, and About locations, a typed robot introduction, a looping scroll/touch project archive, a holographic project detail view, live WebAudio controls, interactive companion reactions, and event-based unlock progress. Phones are gated before the Three.js bundle or model files load. Desktop and iPad remain the supported targets.
+
+The prior point-and-click discovery implementation described below is retained as legacy review context. Its screenshots and measurements document the earlier version and should not be used as current visual acceptance evidence.
+
+## Legacy discovery world
 
 `/secrets` is a point-and-click 3D easter egg, separate from the main portfolio. The overview contains four discoverable objects instead of page sections. Click a model or its world label; the robot and dog travel between destinations and the camera frames the selected subject. A compact field guide provides equivalent native HTML controls for keyboard use and model/WebGL failure.
 

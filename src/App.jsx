@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import SiteLayout from './components/SiteLayout';
 import Home from './pages/Home';
@@ -7,6 +7,23 @@ import Projects from './pages/Projects';
 import ThemedNotFound from './pages/ThemedNotFound';
 
 const SecretsExperience = lazy(() => import('./secrets/SecretsExperience'));
+
+const isPhoneViewport = () => {
+    if (typeof window === 'undefined') return false;
+    const shortEdge = Math.min(window.innerWidth, window.innerHeight);
+    return window.innerWidth < 600 || (shortEdge < 600 && window.matchMedia('(pointer: coarse)').matches);
+};
+
+const SecretsRouteGate = () => {
+    const [blocked, setBlocked] = useState(isPhoneViewport);
+    useEffect(() => {
+        const update = () => setBlocked(isPhoneViewport());
+        window.addEventListener('resize', update);
+        return () => window.removeEventListener('resize', update);
+    }, []);
+    if (blocked) return <main className="secrets-device-gate"><p>3D signal room</p><h1>Open this experience on a desktop or tablet.</h1><p>The full scene uses detailed models, animation, and a wide spatial interface.</p><a href="/">Return to portfolio</a></main>;
+    return <Suspense fallback={<main className="secrets-device-gate"><p role="status">Loading 3D portfolio…</p><a href="/">Return to portfolio</a></main>}><SecretsExperience /></Suspense>;
+};
 
 function App() {
     return (
@@ -20,26 +37,7 @@ function App() {
                 </Route>
                 <Route
                     path="/secrets"
-                    element={(
-                        <Suspense fallback={(
-                            <main style={{
-                                alignItems: 'center',
-                                background: '#030608',
-                                color: '#e5ecea',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                fontFamily: 'IBM Plex Mono, monospace',
-                                gap: '20px',
-                                justifyContent: 'center',
-                                minHeight: '100svh',
-                            }}>
-                                <p role="status">Loading 3D portfolio…</p>
-                                <a href="/" style={{ color: 'inherit' }}>Exit to main portfolio</a>
-                            </main>
-                        )}>
-                            <SecretsExperience />
-                        </Suspense>
-                    )}
+                    element={<SecretsRouteGate />}
                 />
             </Routes>
         </BrowserRouter>

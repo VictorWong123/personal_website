@@ -1,84 +1,164 @@
 import { expect, test } from '@playwright/test';
 
-const useReducedMotion = async page => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-};
-
-const openGuide = async page => {
-    const guide = page.locator('.secrets-field-guide');
-    if (await guide.getAttribute('open') === null) await guide.locator('summary').click();
-    return guide;
-};
-
-test('loads the scene and supports object, keyboard and project discovery', async ({ page }, testInfo) => {
-    await useReducedMotion(page);
+const enterExperience = async page => {
     await page.goto('/secrets');
     await expect(page.locator('canvas')).toBeVisible();
-    await expect(page.getByText('Loading 3D scene…', { exact: true })).toHaveCount(0, { timeout: 20000 });
-    await expect(page.getByText(/3D scene unavailable/)).toHaveCount(0);
-
-    const robotLabel = page.locator('.secrets-world-label').filter({ hasText: 'Robot dossier' });
-    await robotLabel.click();
-    await expect(page.getByRole('dialog').getByRole('heading', { level: 1, name: 'Victor Wong' })).toBeVisible();
+    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20000 });
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(robotLabel).toBeFocused();
+};
 
-    const guide = await openGuide(page);
-    await guide.getByRole('button', { name: /Project archive/ }).focus();
+test('intro, spatial navigation, archive preview, and project detail work', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await enterExperience(page);
+    await expect(page.getByText('The signal room')).toBeVisible();
+
+    await page.getByRole('button', { name: 'works', exact: true }).click();
+    const list = page.getByRole('list', { name: 'Projects' });
+    await expect(list).toBeVisible();
+    const selectedProject = list.getByRole('listitem').filter({ hasText: 'FlexFlow' }).getByRole('button');
+    await expect(selectedProject).toHaveAttribute('aria-pressed', 'true');
+    await expect(list.getByRole('button')).toHaveCount(13);
+    const centerDelta = await selectedProject.evaluate(button => {
+        const listBox = button.closest('ul').getBoundingClientRect();
+        const buttonBox = button.getBoundingClientRect();
+        return Math.abs((listBox.top + listBox.bottom) / 2 - (buttonBox.top + buttonBox.bottom) / 2);
+    });
+    expect(centerDelta).toBeLessThan(3);
+    await selectedProject.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(list.getByRole('button', { name: 'strengthOS' })).toBeFocused();
+    const wrapped = await list.evaluate(element => {
+        element.scrollTop = element.scrollHeight;
+        element.dispatchEvent(new Event('scroll'));
+        return element.scrollTop < element.scrollHeight - element.clientHeight;
+    });
+    expect(wrapped).toBe(true);
+    await list.getByRole('button', { name: 'strengthOS' }).click();
+    await expect(page.getByRole('heading', { name: 'strengthOS' })).toBeVisible();
+    await page.getByRole('button', { name: 'Change project' }).click();
+    await expect(list).toBeVisible();
+});
+
+test('intro text and skip link dismiss the modal and move focus into the interface', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/secrets');
+    const intro = page.getByRole('dialog');
+    await expect(intro).toContainText("Welcome, traveler. You are standing in Victor's signal room.");
+    await intro.getByRole('heading').click();
+    await expect(intro).toHaveCount(0);
+    await expect(page.locator('#secrets-interface')).toBeFocused();
+
+    await page.reload();
+    await page.getByRole('link', { name: 'Skip 3D scene' }).focus();
     await page.keyboard.press('Enter');
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('heading', { level: 1, name: 'Project archive' })).toBeVisible();
-    await dialog.getByRole('button', { name: /ShopNSplit/ }).click();
-    await expect(dialog.getByRole('heading', { level: 2, name: 'ShopNSplit' })).toBeVisible();
-
-    if (testInfo.project.name.startsWith('ipad-')) {
-        const exit = page.getByRole('link', { name: 'Exit' });
-        const box = await exit.boundingBox();
-        expect(box?.height).toBeGreaterThanOrEqual(44);
-    }
-});
-
-test('overview does not eagerly request unused project captures', async ({ page }) => {
-    await useReducedMotion(page);
-    await page.goto('/secrets');
-    await expect(page.getByText('Loading 3D scene…', { exact: true })).toHaveCount(0, { timeout: 20000 });
-    const captureRequests = await page.evaluate(() => performance.getEntriesByType('resource')
-        .map(entry => entry.name)
-        .filter(url => url.includes('/secrets/project-captures/')));
-    expect(captureRequests.some(url => /orbits|shopnsplit|strengthos/.test(url))).toBe(false);
-});
-
-test('model failure exposes the same discoveries through HTML controls', async ({ page }) => {
-    await page.route('**/hooded-robot.glb', route => route.abort());
-    await page.goto('/secrets');
-    await expect(page.getByText(/3D scene unavailable/)).toBeVisible();
-    await expect(page.getByRole('button', { name: /skip intro/i })).toHaveCount(0);
-
-    const guide = await openGuide(page);
-    await guide.getByRole('button', { name: /Robot dossier/ }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('heading', { name: 'Victor Wong' })).toBeVisible();
-    await dialog.getByText('Experience', { exact: true }).click();
-    await expect(dialog.locator('.secrets-records article').first()).toBeVisible();
-    await expect(dialog.getByRole('link', { name: 'Full work history' })).toHaveAttribute('href', '/work');
-});
-
-test('Escape closes discoveries and rapid travel reveals only the latest target', async ({ page }, testInfo) => {
-    test.setTimeout(60000);
-    test.skip(testInfo.project.name !== 'desktop-chromium', 'One motion-enabled browser covers this state path.');
-    await page.goto('/secrets');
-    await expect(page.getByRole('button', { name: /skip intro/i })).toBeVisible({ timeout: 20000 });
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.secrets-field-guide summary')).toBeFocused();
-
-    const guide = await openGuide(page);
-    await guide.getByRole('button', { name: /Project archive/ }).click();
-    await guide.getByRole('button', { name: /Contact beacon/ }).click();
-    await expect(page.getByText('Traveling to Contact beacon', { exact: true })).toBeVisible();
-    await useReducedMotion(page);
-    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Contact beacon' })).toBeVisible();
-    await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(guide.getByRole('button', { name: /Contact beacon/ })).toBeFocused();
+    await expect(page.locator('#secrets-interface')).toBeFocused();
+    await page.getByRole('link', { name: 'Skip 3D scene' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#secrets-interface')).toBeFocused();
+});
+
+test('about and unlock progress expose real portfolio information', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await enterExperience(page);
+    await page.getByRole('button', { name: 'about', exact: true }).click();
+    await page.locator('.secrets-about-dialogue .secrets-dialogue').click();
+    await expect(page.getByRole('heading', { name: 'Victor Wong' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Download résumé' })).toHaveAttribute('href', /Victor_wong_resume\.pdf/);
+    await page.getByRole('button', { name: 'Unlocks' }).click();
+    await expect(page.getByText(/signals recovered/)).toBeVisible();
+    await expect(page.getByText('◆ Profile read')).toBeVisible();
+});
+
+test('enabling reduced motion during archive travel settles immediately', async ({ page }) => {
+    await enterExperience(page);
+    await page.getByRole('button', { name: 'works', exact: true }).click();
+    await expect(page.getByRole('list', { name: 'Projects' })).toHaveCount(0);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(page.getByRole('list', { name: 'Projects' })).toBeVisible();
+});
+
+test('companion, audio, and graphics controls change real experience state', async ({ page }) => {
+    await page.addInitScript(() => {
+        window.createdAudioContexts = 0;
+        window.AudioContext = class MockAudioContext {
+            constructor() {
+                window.createdAudioContexts += 1;
+                this.currentTime = 0;
+                this.destination = {};
+            }
+
+            close() {}
+
+            createGain() {
+                return {
+                    connect() { return this; },
+                    gain: {
+                        exponentialRampToValueAtTime() {},
+                        setValueAtTime() {},
+                        value: 0,
+                    },
+                };
+            }
+
+            createOscillator() {
+                return {
+                    addEventListener() {},
+                    connect() { return this; },
+                    frequency: { value: 0 },
+                    start() {},
+                    stop() {},
+                    type: 'sine',
+                };
+            }
+        };
+    });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await enterExperience(page);
+    await page.getByRole('button', { name: /Greet companion/ }).click();
+    await expect(page.getByRole('button', { name: /Signal received/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Unlocks' }).click();
+    await expect(page.getByText('◆ Companion found')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    const quality = page.getByRole('button', { name: 'Graphics quality' });
+    const audioContextsBeforeQuality = await page.evaluate(() => window.createdAudioContexts);
+    await expect(quality).toHaveAttribute('aria-pressed', 'true');
+    await quality.click();
+    await expect(quality).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(() => page.evaluate(() => window.createdAudioContexts)).toBe(audioContextsBeforeQuality);
+
+    const sound = page.getByRole('button', { name: 'Interface sounds' });
+    const audioContextsBeforeMute = await page.evaluate(() => window.createdAudioContexts);
+    await sound.click();
+    await expect(sound).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(() => page.evaluate(() => window.createdAudioContexts)).toBe(audioContextsBeforeMute);
+    await page.getByRole('button', { name: 'works', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.createdAudioContexts)).toBe(audioContextsBeforeMute);
+
+    await page.getByRole('button', { name: 'Background music' }).click();
+    await expect(page.getByRole('button', { name: 'Background music' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('model failure leaves navigation and field notes available', async ({ page }) => {
+    await page.route('**/hooded-robot-refined.glb', route => route.abort());
+    await page.goto('/secrets');
+    await expect(page.getByText(/3D signal unavailable/)).toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: 'about', exact: true }).click();
+    await expect(page.getByText(/Always Learning/)).toBeVisible();
+    await page.getByText('Open field notes').click();
+    await expect(page.getByRole('heading', { name: 'Experience' })).toBeVisible();
+});
+
+test('phones are gated before models or Three.js load', async ({ page }) => {
+    const modelRequests = [];
+    page.on('request', request => {
+        if (request.url().includes('/secrets/models/')) modelRequests.push(request.url());
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/secrets');
+    await expect(page.getByRole('heading', { name: /desktop or tablet/i })).toBeVisible();
+    await expect(page.locator('canvas')).toHaveCount(0);
+    expect(modelRequests).toEqual([]);
 });

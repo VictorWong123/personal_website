@@ -22,17 +22,31 @@ export const groundFragmentShader = `
             mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0)), fraction.x), fraction.y);
     }
 
+    float terrainNoise(vec2 point) {
+        float value = 0.0;
+        float amplitude = 0.56;
+        for (int octave = 0; octave < 4; octave++) {
+            value += noise(point) * amplitude;
+            point = point * 2.07 + vec2(7.3, 3.9);
+            amplitude *= 0.48;
+        }
+        return value;
+    }
+
     void main() {
-        vec2 gridPosition = vWorldXZ * 1.25;
+        vec2 gridPosition = vWorldXZ * 3.5;
         vec2 gridWidth = fwidth(gridPosition);
         vec2 grid = 1.0 - smoothstep(gridWidth, gridWidth * 2.2, abs(fract(gridPosition - 0.5) - 0.5));
-        float gridLine = max(grid.x, grid.y) * 0.1;
-        float terrain = noise(vWorldXZ * 0.23) + noise(vWorldXZ * 0.51) * 0.35;
-        float contour = 1.0 - smoothstep(0.025, 0.07, abs(fract(terrain * 8.0) - 0.5));
+        float gridLine = max(grid.x, grid.y) * 0.045;
+        float terrain = terrainNoise(vWorldXZ * 0.23);
+        float contourField = terrain * 18.0;
+        float contourDistance = abs(fract(contourField) - 0.5);
+        float contourWidth = max(fwidth(contourField) * 0.22, 0.004);
+        float contour = 1.0 - smoothstep(contourWidth, contourWidth * 1.55, contourDistance);
         float distanceFade = 1.0 - smoothstep(5.0, 16.0, length(vWorldXZ));
-        float signal = (gridLine + contour * 0.08) * distanceFade;
-        vec3 color = vec3(0.16, 0.52, 0.44);
-        gl_FragColor = vec4(color, clamp(signal * 0.9, 0.0, 0.14));
+        float signal = (gridLine + contour * 0.32) * distanceFade;
+        vec3 color = vec3(0.66, 0.72, 0.70);
+        gl_FragColor = vec4(color, clamp(signal, 0.0, 0.34));
     }
 `;
 
@@ -61,8 +75,10 @@ export const hologramFragmentShader = `
         float jitter = (hash(vec2(floor(vUv.y * 180.0), floor(uTime * 14.0))) - 0.5) * 0.012;
         vec4 image = texture2D(uTexture, vec2(vUv.x + jitter, vUv.y));
         float scanline = 0.82 + sin(vUv.y * 650.0 + uTime * 7.0) * 0.1;
-        vec3 tinted = image.rgb * vec3(0.42, 0.95, 0.88) * scanline;
-        gl_FragColor = vec4(tinted, image.a * 0.84);
+        float verticalNoise = hash(vec2(floor(vUv.x * 170.0), floor(uTime * 10.0)));
+        vec3 tinted = mix(image.rgb, image.rgb * vec3(0.56, 1.0, 0.92), 0.14) * scanline * 1.3;
+        float streak = smoothstep(0.87, 1.0, verticalNoise) * 0.18;
+        gl_FragColor = vec4(tinted + vec3(0.1, 0.8, 0.66) * streak, image.a * 0.96);
     }
 `;
 

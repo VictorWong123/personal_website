@@ -10,6 +10,22 @@
     --font-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 
+.secrets-device-gate {
+    display: flex;
+    min-height: 100svh;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 18px;
+    padding: 28px;
+    background: #030608;
+    color: #e5ecea;
+    font-family: var(--font-mono);
+}
+.secrets-device-gate h1 { max-width: 16ch; font-size: clamp(28px, 9vw, 48px); line-height: 1; }
+.secrets-device-gate p { max-width: 48ch; color: #82918e; }
+.secrets-device-gate a { color: #8be8d9; text-transform: uppercase; }
+
 * {
     box-sizing: border-box;
 }

@@ -19,17 +19,31 @@ const dogClips = {
     walk: 'walk',
 };
 
+const heroClips = {
+    arrive: 'arrive',
+    idle: 'idle',
+    intro: 'intro',
+    run: 'run',
+    turnLeft: 'turnLeft',
+    turnRight: 'turnRight',
+    walk: 'walk',
+};
+
+test('procedural scene validates without an environment model', () => {
+    const manifest = {
+        dog: character(dogClips),
+        hero: character(heroClips),
+    };
+
+    assert.equal(validateAssetManifest(manifest), manifest);
+});
+
 test('manifest rejects a missing hero intro clip before any asset loads', () => {
     const manifest = {
         dog: character(dogClips),
-        environment: { scale: 1, url: '/environment.glb' },
         hero: character({
-            arrive: 'arrive',
-            idle: 'idle',
-            run: 'run',
-            turnLeft: 'turnLeft',
-            turnRight: 'turnRight',
-            walk: 'walk',
+            ...heroClips,
+            intro: undefined,
         }),
     };
 

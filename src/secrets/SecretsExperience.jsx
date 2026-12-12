@@ -1,332 +1,521 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { education, profile, projects, skillGroups, workExperience } from '../data/siteData.js';
-import SecretsCanvas from './scene/SecretsCanvas.jsx';
 import useDocumentVisibility from './hooks/useDocumentVisibility.js';
 import usePrefersReducedMotion from './hooks/usePrefersReducedMotion.js';
 import { projectCaptureUrls, secretsAssetManifest } from './runtime/assetManifest.js';
-import { DISCOVERY_IDS, DISCOVERY_TARGETS } from './runtime/discoveryTargets.js';
-import { createExperienceState, reduceExperience } from './runtime/experienceState.js';
+import SecretsCanvas from './scene/SecretsCanvas.jsx';
 import './secrets.css';
 
-const links = [
-    { label: 'Email', href: `mailto:${profile.email}` },
-    { label: 'LinkedIn', href: profile.links.linkedin },
-    { label: 'GitHub', href: profile.links.github },
-    { label: 'Résumé', href: profile.resumeHref },
+const NAV_ITEMS = ['home', 'works', 'about'];
+const ACHIEVEMENTS = [
+    ['scene', 'Scene initialized'],
+    ['contacted', 'Unit contacted'],
+    ['companion', 'Companion found'],
+    ['works', 'Archive opened'],
+    ['project', 'Project decoded'],
+    ['home', 'Map crossed'],
+    ['about', 'Profile read'],
+    ['audio', 'Audio channel tested'],
+    ['night', 'Night shift'],
 ];
 
-const ExperienceHeader = ({ disabled, onOverview }) => (
-    <header className="secrets-header">
-        <button className="secrets-wordmark" disabled={disabled} onClick={onOverview} type="button">
+const playInterfaceTone = (enabled, frequency = 520) => {
+    if (!enabled) return;
+    const AudioContextClass = window.AudioContext;
+    if (!AudioContextClass) return;
+    const context = new AudioContextClass();
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.025, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.075);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.08);
+    oscillator.addEventListener('ended', () => context.close());
+};
+
+const useTypedLine = (message, reducedMotion) => {
+    const [line, setLine] = useState(() => reducedMotion ? message : '');
+
+    useEffect(() => {
+        if (reducedMotion) {
+            setLine(message);
+            return undefined;
+        }
+
+        let index = 0;
+        setLine('');
+        const timer = window.setInterval(() => {
+            index += 1;
+            setLine(message.slice(0, index));
+            if (index >= message.length) window.clearInterval(timer);
+        }, 34);
+        return () => window.clearInterval(timer);
+    }, [message, reducedMotion]);
+
+    return line;
+};
+
+const Header = ({ inactive, onNavigate, section, unlocks }) => (
+    <header className="secrets-header" inert={inactive ? true : undefined}>
+        <button className="secrets-wordmark" onClick={() => onNavigate('home')} type="button">
             Victor<br />Wong
         </button>
-        <p aria-hidden="true">Field terminal / 01</p>
-        <a className="secrets-exit" href="/">Exit</a>
+        <nav aria-label="3D portfolio">
+            {NAV_ITEMS.map(item => (
+                <button
+                    aria-current={section === item ? 'page' : undefined}
+                    key={item}
+                    onClick={() => onNavigate(item)}
+                    type="button"
+                >
+                    {item}
+                </button>
+            ))}
+        </nav>
+        <button className="secrets-unlocks" popoverTarget="secrets-achievements" type="button">Unlocks</button>
+        <div className="secrets-achievements" id="secrets-achievements" popover="auto">
+            <p>{unlocks.size} / {ACHIEVEMENTS.length} signals recovered</p>
+            {ACHIEVEMENTS.map(([id, label]) => (
+                <span className={unlocks.has(id) ? 'is-unlocked' : ''} key={id}>
+                    {unlocks.has(id) ? '◆' : '◇'} {label}
+                </span>
+            ))}
+        </div>
     </header>
 );
 
-const FieldGuide = ({ disabled, onDiscover, summaryRef }) => (
-    <details className="secrets-field-guide">
-        <summary ref={summaryRef}>Open field guide</summary>
-        <div aria-label="Discovery targets" className="secrets-field-guide__targets">
-            {DISCOVERY_IDS.map((target, index) => (
-                <button disabled={disabled} key={target} onClick={event => onDiscover(target, event.currentTarget)} type="button">
-                    <span>{String(index + 1).padStart(2, '0')}</span>
-                    {DISCOVERY_TARGETS[target].label}
+const Intro = ({ onComplete, reducedMotion }) => {
+    const message = "Welcome, traveler. You are standing in Victor's signal room.";
+    const line = useTypedLine(message, reducedMotion);
+
+    useEffect(() => {
+        const skip = event => {
+            if (event.key === 'Escape' || event.key === 'Enter') onComplete();
+        };
+        window.addEventListener('keydown', skip);
+        return () => window.removeEventListener('keydown', skip);
+    }, [onComplete]);
+
+    return (
+        <div aria-labelledby="secrets-intro-title" aria-modal="true" className="secrets-intro" onClick={onComplete} role="dialog">
+            <div className="secrets-dialogue">
+                <p>Unit-01</p>
+                <h1 id="secrets-intro-title">{line}<span aria-hidden="true" /></h1>
+            </div>
+            <button autoFocus onClick={event => { event.stopPropagation(); onComplete(); }} type="button">Esc / Skip</button>
+        </div>
+    );
+};
+
+const LoadingScreen = () => (
+    <div className="secrets-boot" role="status">
+        <p>Establishing link</p>
+        <span>UNIT-01 // VISUAL CORE</span>
+        <span>MAP MATRIX // ONLINE</span>
+        <span>RIG TELEMETRY // SYNCING</span>
+        <span>ARCHIVE // MOUNTED</span>
+    </div>
+);
+
+const SoundControls = ({ inactive, onChange, onUnlock, settings }) => {
+    const musicRef = useRef(null);
+
+    useEffect(() => {
+        if (!settings.music) return undefined;
+        const AudioContextClass = window.AudioContext;
+        if (!AudioContextClass) return undefined;
+        const context = new AudioContextClass();
+        const gain = context.createGain();
+        gain.gain.value = 0.012;
+        gain.connect(context.destination);
+        const oscillators = [55, 82.5].map(frequency => {
+            const oscillator = context.createOscillator();
+            oscillator.type = 'sine';
+            oscillator.frequency.value = frequency;
+            oscillator.connect(gain);
+            oscillator.start();
+            return oscillator;
+        });
+        musicRef.current = { context, oscillators };
+        return () => {
+            oscillators.forEach(oscillator => oscillator.stop());
+            context.close();
+            musicRef.current = null;
+        };
+    }, [settings.music]);
+
+    const toggle = key => {
+        const enabled = !settings[key];
+        onChange({ ...settings, [key]: enabled });
+
+        if (key === 'music') {
+            onUnlock('audio');
+            playInterfaceTone(settings.sound, 330);
+        } else if (key === 'sound') {
+            if (enabled) onUnlock('audio');
+            playInterfaceTone(enabled, 520);
+        }
+    };
+
+    const controls = [
+        ['music', '♫', 'Background music'],
+        ['sound', '◖', 'Interface sounds'],
+        ['quality', '▥', 'Graphics quality'],
+    ];
+
+    return (
+        <div aria-label="Experience controls" className="secrets-controls">
+            {controls.map(([key, icon, label]) => (
+                <button
+                    aria-label={label}
+                    aria-pressed={settings[key]}
+                    disabled={inactive}
+                    key={key}
+                    onClick={() => toggle(key)}
+                    type="button"
+                >
+                    {icon}
                 </button>
             ))}
+        </div>
+    );
+};
+
+const HomeOverlay = ({ onPet, onTalk, petResponse }) => {
+    const [showLocation, setShowLocation] = useState(true);
+
+    useEffect(() => {
+        const timer = window.setTimeout(() => setShowLocation(false), 3200);
+        return () => window.clearTimeout(timer);
+    }, []);
+
+    return (
+        <>
+            <p className={`secrets-location${showLocation ? '' : ' is-hidden'}`}><span>Location</span>The signal room</p>
+            <button aria-label="Talk to Unit-01" className="secrets-talk" onClick={onTalk} type="button">
+                <span><small>Unit-01</small><b>Click to talk</b></span>
+            </button>
+            <button aria-label={petResponse ? 'Signal received' : 'Greet companion'} className="secrets-pet" onClick={onPet} type="button">
+                <span><small>Unit-02</small>{petResponse ? 'Signal received' : 'Greet companion'}</span>
+            </button>
+            <p className="secrets-role"><span>Creative developer</span>Available for work</p>
+            <div className="secrets-socials">
+                <a href={`mailto:${profile.email}`}>Email</a>
+                <a href={profile.links.github}>GitHub</a>
+                <a href={profile.links.linkedin}>LinkedIn</a>
+            </div>
+        </>
+    );
+};
+
+const WorksOverlay = ({ onPreview, onSelect, selectedProject }) => {
+    const listRef = useRef(null);
+    const initialTitle = useRef(selectedProject.title);
+
+    useEffect(() => {
+        const list = listRef.current;
+        if (!list) return;
+        const index = projects.findIndex(project => project.title === initialTitle.current);
+        const row = list.children[projects.length + index];
+        list.scrollTop = row.offsetTop + row.offsetHeight / 2 - list.clientHeight / 2;
+    }, []);
+
+    const handleScroll = event => {
+        const list = event.currentTarget;
+        const rows = Array.from(list.children);
+        const span = rows[projects.length].offsetTop - rows[0].offsetTop;
+        const viewportCenter = list.scrollTop + list.clientHeight / 2;
+        if (viewportCenter < span) list.scrollTop += span;
+        else if (viewportCenter > span * 2) list.scrollTop -= span;
+        const recenteredViewport = list.scrollTop + list.clientHeight / 2;
+        const centeredRow = rows.reduce((closestIndex, row, index) => {
+            const distance = Math.abs(row.offsetTop + row.offsetHeight / 2 - recenteredViewport);
+            const closest = rows[closestIndex];
+            const closestDistance = Math.abs(closest.offsetTop + closest.offsetHeight / 2 - recenteredViewport);
+            return distance < closestDistance ? index : closestIndex;
+        }, 0);
+        const index = ((centeredRow % projects.length) + projects.length) % projects.length;
+        onPreview(projects[index]);
+    };
+
+    const handleProjectKeyDown = (event, project) => {
+        if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+        event.preventDefault();
+        const direction = event.key === 'ArrowDown' ? 1 : -1;
+        const currentIndex = projects.findIndex(item => item.title === project.title);
+        const nextProject = projects[(currentIndex + direction + projects.length) % projects.length];
+        onPreview(nextProject);
+        const nextButton = listRef.current?.querySelector(`[data-project="${CSS.escape(nextProject.title)}"]`);
+        nextButton?.focus();
+        nextButton?.scrollIntoView({ block: 'center' });
+    };
+
+    return (
+        <>
+            <p className="secrets-location"><span>Location</span>The archive</p>
+            <ul aria-label="Projects" className="secrets-project-list" onScroll={handleScroll} ref={listRef}>
+                {[...projects, ...projects, ...projects].map((project, index) => {
+                    const isAccessibleCopy = Math.floor(index / projects.length) === 1;
+                    return (
+                        <li aria-hidden={isAccessibleCopy ? undefined : true} key={`${project.title}-${index}`}>
+                            {isAccessibleCopy ? (
+                                <button
+                                    aria-pressed={selectedProject.title === project.title}
+                                    data-project={project.title}
+                                    onClick={() => onSelect(project)}
+                                    onKeyDown={event => handleProjectKeyDown(event, project)}
+                                    type="button"
+                                >
+                                    <span>{project.title}</span>
+                                </button>
+                            ) : (
+                                <div
+                                    className="secrets-project-clone"
+                                    data-selected={selectedProject.title === project.title || undefined}
+                                    onClick={() => onSelect(project)}
+                                >
+                                    <span>{project.title}</span>
+                                </div>
+                            )}
+                        </li>
+                    );
+                })}
+            </ul>
+        </>
+    );
+};
+
+const AboutOverlay = () => (
+    <section className="secrets-about-panel">
+        <div>
+            <p className="secrets-kicker">About the operator</p>
+            <h1>{profile.name}</h1>
+            <p>{profile.intro}</p>
+            <p>{profile.note}</p>
+            <div className="secrets-about-links">
+                <a href={profile.resumeHref}>Download résumé</a>
+                <a href={`mailto:${profile.email}`}>Start a conversation</a>
+                <a href={profile.links.linkedin}>LinkedIn</a>
+                <a href={profile.links.github}>GitHub</a>
+            </div>
+        </div>
+    </section>
+);
+
+const AboutDialogue = ({ onComplete, reducedMotion }) => {
+    const message = 'Let me tell you about the operator behind this signal.';
+    const line = useTypedLine(message, reducedMotion);
+
+    useEffect(() => {
+        const advance = event => {
+            if (event.key === 'Escape' || event.key === 'Enter') onComplete();
+        };
+        window.addEventListener('keydown', advance);
+        return () => window.removeEventListener('keydown', advance);
+    }, [onComplete]);
+
+    return (
+        <div className="secrets-about-dialogue">
+            <p className="secrets-location"><span>Location</span>Unit-01</p>
+            <button className="secrets-dialogue" onClick={onComplete} type="button">
+                <span>Unit-01</span>
+                {line}
+            </button>
+        </div>
+    );
+};
+
+const ProjectDetail = ({ onClose, project }) => (
+    <section className="secrets-project-detail">
+        <div>
+            <p>{project.category}</p>
+            <h1>{project.title}</h1>
+            <p>{project.description}</p>
+            <p>{project.tech.join(' · ')}</p>
+            {project.url && <a href={project.url}>View project ↗</a>}
+        </div>
+        <button onClick={onClose} type="button">Change project</button>
+    </section>
+);
+
+const AccessibleData = () => (
+    <details className="secrets-data">
+        <summary>Open field notes</summary>
+        <div>
+            <h2>Experience</h2>
+            {workExperience.map(item => <p key={item.company}>{item.title} · {item.company} · {item.date}</p>)}
+            <h2>Education</h2>
+            {education.map(item => <p key={item.school}>{item.degree} · {item.school}</p>)}
+            <h2>Skills</h2>
+            {skillGroups.map(item => <p key={item.title}>{item.title}: {item.skills.join(', ')}</p>)}
         </div>
     </details>
 );
 
-const DossierContent = () => (
-    <>
-        <p className="secrets-window__eyebrow">Personnel file</p>
-        <h1 id="secrets-window-title" tabIndex={-1}>{profile.name}</h1>
-        <p>{profile.intro}</p>
-        <p>{profile.note}</p>
-        <div className="secrets-window__links">
-            <a href="/work">Full work history</a>
-            <a href="/projects">All project details</a>
-        </div>
-        <details>
-            <summary>Experience</summary>
-            <div className="secrets-records">
-                {workExperience.map(job => (
-                    <article key={`${job.company}-${job.title}`}>
-                        <h2>{job.title} · {job.company}</h2>
-                        <small>{job.date}</small>
-                        {job.description && <p>{job.description}</p>}
-                    </article>
-                ))}
-            </div>
-        </details>
-        <details>
-            <summary>Education</summary>
-            <div className="secrets-records">
-                {education.map(item => (
-                    <article key={item.school}>
-                        <h2>{item.degree} · {item.school}</h2>
-                        <small>{item.date}</small>
-                        {item.details.map(detail => <p key={detail}>{detail}</p>)}
-                    </article>
-                ))}
-            </div>
-        </details>
-        <details>
-            <summary>Skills</summary>
-            <div className="secrets-records">
-                {skillGroups.map(group => (
-                    <p key={group.title}><strong>{group.title}:</strong> {group.skills.join(' · ')}</p>
-                ))}
-            </div>
-        </details>
-    </>
-);
-
-const ArchiveContent = ({ captureUrls, onSelect, selectedProject }) => (
-    <>
-        <p className="secrets-window__eyebrow">Recovered archive / {projects.length} files</p>
-        <h1 id="secrets-window-title" tabIndex={-1}>Project archive</h1>
-        <div aria-label="Choose a project" className="secrets-archive-tabs" role="list">
-            {projects.map((project, index) => (
-                <button
-                    aria-pressed={selectedProject.title === project.title}
-                    key={project.title}
-                    onClick={() => onSelect(project)}
-                    type="button"
-                >
-                    <span>{String(index + 1).padStart(2, '0')}</span>{project.title}
-                </button>
-            ))}
-        </div>
-        <article className="secrets-project-file">
-            {captureUrls[selectedProject.title] && (
-                <img
-                    alt={`${selectedProject.title} project interface`}
-                    decoding="async"
-                    loading="lazy"
-                    src={captureUrls[selectedProject.title]}
-                />
-            )}
-            <p className="secrets-window__eyebrow">{selectedProject.category}</p>
-            <h2>{selectedProject.title}</h2>
-            <p>{selectedProject.description}</p>
-            <p className="secrets-project-tech">{selectedProject.tech.join(' · ')}</p>
-            {selectedProject.url && <a href={selectedProject.url} rel="noreferrer" target="_blank">View project</a>}
-        </article>
-    </>
-);
-
-const FieldNoteContent = () => (
-    <>
-        <p className="secrets-window__eyebrow">Companion observation</p>
-        <h1 id="secrets-window-title" tabIndex={-1}>Field note</h1>
-        <blockquote>{profile.note}</blockquote>
-        <p>{profile.headline}</p>
-    </>
-);
-
-const ContactContent = () => (
-    <>
-        <p className="secrets-window__eyebrow">Open channel</p>
-        <h1 id="secrets-window-title" tabIndex={-1}>Contact beacon</h1>
-        <p>Connect with {profile.name} or continue through the main portfolio.</p>
-        <div className="secrets-contact-links">
-            {links.map(link => (
-                <a
-                    href={link.href}
-                    key={link.label}
-                    rel={link.href.startsWith('http') ? 'noreferrer' : undefined}
-                    target={link.href.startsWith('http') ? '_blank' : undefined}
-                >
-                    {link.label}<span aria-hidden="true">↗</span>
-                </a>
-            ))}
-        </div>
-    </>
-);
-
-const DiscoveryWindow = ({ captureUrls, onClose, onSelect, selectedProject, target }) => {
-    const dialogRef = useRef(/** @type {HTMLDialogElement | null} */ (null));
-    const titleRef = useRef(/** @type {HTMLHeadingElement | null} */ (null));
-
-    useEffect(() => {
-        const dialog = dialogRef.current;
-        if (!dialog) return undefined;
-        if (!dialog.open) dialog.showModal();
-        titleRef.current = dialog.querySelector('#secrets-window-title');
-        titleRef.current?.focus({ preventScroll: true });
-        return undefined;
-    }, [target]);
-
-    return (
-        <dialog
-            aria-labelledby="secrets-window-title"
-            className={`secrets-window secrets-window--${target}`}
-            onCancel={event => {
-                event.preventDefault();
-                onClose();
-            }}
-            ref={dialogRef}
-        >
-            <button aria-label="Close discovery" className="secrets-window__close" onClick={onClose} type="button">Close <span aria-hidden="true">×</span></button>
-            <div className="secrets-window__body">
-                {target === 'dossier' && <DossierContent />}
-                {target === 'archive' && <ArchiveContent captureUrls={captureUrls} onSelect={onSelect} selectedProject={selectedProject} />}
-                {target === 'fieldNote' && <FieldNoteContent />}
-                {target === 'contact' && <ContactContent />}
-            </div>
-        </dialog>
-    );
-};
-
-const Intro = ({ onSkip }) => {
-    const dialogRef = useRef(/** @type {HTMLDialogElement | null} */ (null));
-    useEffect(() => {
-        if (dialogRef.current && !dialogRef.current.open) dialogRef.current.showModal();
-    }, []);
-    return (
-        <dialog
-            aria-labelledby="secrets-intro-title"
-            className="secrets-intro"
-            onCancel={event => {
-                event.preventDefault();
-                onSkip();
-            }}
-            ref={dialogRef}
-        >
-            <div className="secrets-intro-message"><p>Unit 01</p><h1 id="secrets-intro-title">Welcome, traveler.</h1></div>
-            <button autoFocus onClick={onSkip} type="button">Skip intro <span aria-hidden="true">Esc</span></button>
-        </dialog>
-    );
-};
-
-const useSecretsMetadata = () => {
-    useEffect(() => {
-        const previousTitle = document.title;
-        const existing = /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="theme-color"]'));
-        const previousColor = existing?.content;
-        const meta = existing || document.createElement('meta');
-        if (!existing) {
-            meta.name = 'theme-color';
-            document.head.append(meta);
-        }
-        document.title = `${profile.name} — Secrets`;
-        meta.content = '#030608';
-        return () => {
-            document.title = previousTitle;
-            if (previousColor) meta.content = previousColor;
-            else meta.remove();
-        };
-    }, []);
-};
-
 const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls = projectCaptureUrls }) => {
     const reducedMotion = usePrefersReducedMotion();
     const visible = useDocumentVisibility();
-    const [state, dispatch] = useReducer(reduceExperience, {
-        awaitAssets: Boolean(assetManifest), reducedMotion, visible,
-    }, createExperienceState);
-    const [sceneFailed, setSceneFailed] = useState(false);
+    const [ready, setReady] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const [intro, setIntro] = useState(true);
+    const [section, setSection] = useState('home');
     const [selectedProject, setSelectedProject] = useState(() => projects.find(project => project.title === 'FlexFlow') || projects[0]);
-    const [discovered, setDiscovered] = useState(() => new Set());
-    const fieldGuideSummaryRef = useRef(/** @type {HTMLElement | null} */ (null));
-    const previousPhaseRef = useRef(state.phase);
-    const restoreFocusRef = useRef(/** @type {HTMLElement | null} */ (null));
+    const [projectOpen, setProjectOpen] = useState(false);
+    const [unlocks, setUnlocks] = useState(() => new Set());
+    const [settings, setSettings] = useState({ music: false, quality: true, sound: true });
+    const [companionReaction, setCompanionReaction] = useState(0);
+    const [aboutRevealed, setAboutRevealed] = useState(false);
+    const [archiveArrived, setArchiveArrived] = useState(true);
+    const pointer = useRef([0, 0]);
+    const arrivalTimer = useRef(0);
+    const introDismissed = useRef(false);
+    const mainRef = useRef(null);
 
-    useSecretsMetadata();
-    useEffect(() => dispatch({ type: 'VISIBILITY_CHANGE', visible }), [visible]);
-    useEffect(() => dispatch({ type: 'MOTION_CHANGE', reducedMotion }), [reducedMotion]);
-    useEffect(() => {
-        if (previousPhaseRef.current === 'intro' && state.phase === 'ready') {
-            requestAnimationFrame(() => fieldGuideSummaryRef.current?.focus({ preventScroll: true }));
-        }
-        previousPhaseRef.current = state.phase;
-    }, [state.phase]);
-
-    const dialogTarget = state.phase === 'ready' ? state.activeTarget : null;
-    useEffect(() => {
-        if (!dialogTarget) return;
-        setDiscovered(previous => {
-            if (previous.has(dialogTarget)) return previous;
-            const next = new Set(previous);
-            next.add(dialogTarget);
-            return next;
-        });
-    }, [dialogTarget]);
-
-    const discover = useCallback((target, trigger) => {
-        if (trigger) restoreFocusRef.current = trigger;
-        else if (document.activeElement instanceof HTMLElement) restoreFocusRef.current = document.activeElement;
-        dispatch({ type: 'DISCOVER', target });
+    const focusInterface = useCallback(() => {
+        window.requestAnimationFrame(() => mainRef.current?.focus());
     }, []);
-    const closeDiscovery = useCallback(() => {
-        dispatch({ type: 'CLOSE_DISCOVERY' });
-        requestAnimationFrame(() => {
-            const focusTarget = restoreFocusRef.current?.isConnected
-                ? restoreFocusRef.current
-                : fieldGuideSummaryRef.current;
-            focusTarget?.focus({ preventScroll: true });
-        });
+
+    useEffect(() => {
+        const title = document.title;
+        document.title = `${profile.name} — 3D portfolio`;
+        return () => {
+            document.title = title;
+            window.clearTimeout(arrivalTimer.current);
+        };
     }, []);
+
+    useEffect(() => {
+        if (!reducedMotion) return;
+        window.clearTimeout(arrivalTimer.current);
+        setArchiveArrived(true);
+    }, [reducedMotion]);
+
+    const unlock = useCallback(id => {
+        setUnlocks(current => new Set([...current, id]));
+    }, []);
+
+    const handleReady = useCallback(() => {
+        setReady(true);
+        unlock('scene');
+        const hour = new Date().getHours();
+        if (hour >= 20 || hour < 5) unlock('night');
+    }, [unlock]);
+
     const handleSceneError = useCallback(() => {
-        setSceneFailed(true);
-        dispatch({ type: 'SCENE_FAILURE' });
+        setFailed(true);
     }, []);
-    const handleArrivalComplete = useCallback(journeyId => dispatch({ type: 'ARRIVAL_COMPLETE', journeyId }), []);
-    const handleIntroComplete = useCallback(() => dispatch({ type: 'INTRO_COMPLETE' }), []);
-    const handleJourneyComplete = useCallback(journeyId => dispatch({ type: 'ARRIVE', journeyId }), []);
-    const handleSceneReady = useCallback(() => dispatch({ type: 'SCENE_READY' }), []);
-    const skipIntro = useCallback(() => dispatch({ type: 'INTRO_SKIP' }), []);
 
-    const interactionDisabled = state.phase === 'intro' || state.phase === 'loading';
-    const selectedProjectImage = captureUrls[selectedProject.title];
-    const status = state.phase === 'traveling'
-        ? `Traveling to ${state.destinationTarget ? DISCOVERY_TARGETS[state.destinationTarget].label : 'overview'}`
-        : dialogTarget ? `${DISCOVERY_TARGETS[dialogTarget].label} opened` : 'Explore the signals in the scene';
+    const navigate = useCallback(next => {
+        setProjectOpen(false);
+        setSection(next);
+        if (next === 'about') setAboutRevealed(failed);
+        window.clearTimeout(arrivalTimer.current);
+        if (next === 'works' && !reducedMotion) {
+            setArchiveArrived(false);
+            arrivalTimer.current = window.setTimeout(() => setArchiveArrived(true), 3400);
+        } else {
+            setArchiveArrived(true);
+        }
+        unlock(next);
+        playInterfaceTone(settings.sound, 460);
+    }, [failed, reducedMotion, settings.sound, unlock]);
+
+    const selectProject = useCallback(project => {
+        setSelectedProject(project);
+        setProjectOpen(true);
+        unlock('project');
+        playInterfaceTone(settings.sound, 680);
+    }, [settings.sound, unlock]);
+
+    const greetCompanion = useCallback(() => {
+        setCompanionReaction(value => value + 1);
+        unlock('companion');
+        playInterfaceTone(settings.sound, 880);
+    }, [settings.sound, unlock]);
+
+    const finishIntro = useCallback(() => {
+        if (introDismissed.current) return;
+        introDismissed.current = true;
+        setIntro(false);
+        unlock('contacted');
+        unlock('home');
+        playInterfaceTone(settings.sound, 620);
+        focusInterface();
+    }, [focusInterface, settings.sound, unlock]);
+
+    const sceneProps = useMemo(() => ({
+        assetManifest,
+        companionReaction,
+        aboutRevealed,
+        highQuality: settings.quality,
+        intro: intro && ready,
+        onError: handleSceneError,
+        onReady: handleReady,
+        pointer,
+        projectImage: captureUrls[selectedProject.title],
+        projectOpen,
+        reducedMotion,
+        section,
+        selectedProject,
+        visible,
+    }), [aboutRevealed, assetManifest, captureUrls, companionReaction, handleReady, handleSceneError, intro, projectOpen, ready, reducedMotion, section, selectedProject, settings.quality, visible]);
 
     return (
-        <div className={`secrets-experience${sceneFailed || !assetManifest ? ' secrets-experience--fallback' : ''}`} data-location={state.activeLocation}>
-            <a className="secrets-skip-link" href="#secrets-content">Skip to field guide</a>
-            <ExperienceHeader disabled={interactionDisabled} onOverview={() => dispatch({ type: 'RETURN_OVERVIEW' })} />
-            <div className="secrets-canvas-layer">
-                {assetManifest && !sceneFailed && (
-                    <SecretsCanvas
-                        {...state}
-                        assetManifest={assetManifest}
-                        interactionDisabled={interactionDisabled}
-                        onArrivalAnimationComplete={handleArrivalComplete}
-                        onDiscover={discover}
-                        onError={handleSceneError}
-                        onIntroComplete={handleIntroComplete}
-                        onJourneyComplete={handleJourneyComplete}
-                        onReady={handleSceneReady}
-                        selectedProject={selectedProject}
-                        selectedProjectImage={selectedProjectImage}
+        <div
+            className={`secrets-experience secrets-experience--${section}${projectOpen ? ' secrets-experience--project' : ''}`}
+            onPointerMove={event => {
+                pointer.current = [
+                    (event.clientX / window.innerWidth) * 2 - 1,
+                    -(event.clientY / window.innerHeight) * 2 + 1,
+                ];
+            }}
+        >
+            <a
+                className="secrets-skip-link"
+                href="#secrets-interface"
+                onClick={event => {
+                    event.preventDefault();
+                    if (intro) finishIntro();
+                    else focusInterface();
+                }}
+            >
+                Skip 3D scene
+            </a>
+            {!failed && <div className="secrets-canvas-layer"><SecretsCanvas {...sceneProps} /></div>}
+            {!ready && !failed && <LoadingScreen />}
+            <Header inactive={intro && !failed} onNavigate={navigate} section={section} unlocks={unlocks} />
+            <main id="secrets-interface" inert={intro && !failed ? true : undefined} ref={mainRef} tabIndex={-1}>
+                {section === 'home' && !projectOpen && !intro && (
+                    <HomeOverlay
+                        onPet={greetCompanion}
+                        onTalk={() => navigate('about')}
+                        petResponse={companionReaction > 0}
                     />
                 )}
-            </div>
-            <main className="secrets-content" id="secrets-content" inert={state.phase === 'intro' ? true : undefined}>
-                <div className="secrets-orientation">
-                    <p>Click a signal to investigate</p>
-                    <span>{discovered.size} / {DISCOVERY_IDS.length} discovered</span>
-                </div>
-                <FieldGuide disabled={interactionDisabled} onDiscover={discover} summaryRef={fieldGuideSummaryRef} />
+                {section === 'works' && !projectOpen && archiveArrived && (
+                    <WorksOverlay
+                        onPreview={setSelectedProject}
+                        onSelect={selectProject}
+                        selectedProject={selectedProject}
+                    />
+                )}
+                {section === 'about' && !aboutRevealed && (
+                    <AboutDialogue onComplete={() => setAboutRevealed(true)} reducedMotion={reducedMotion} />
+                )}
+                {section === 'about' && aboutRevealed && <AboutOverlay />}
+                {projectOpen && <ProjectDetail onClose={() => setProjectOpen(false)} project={selectedProject} />}
+                {failed && (
+                    <>
+                        <p className="secrets-fallback" role="status">3D signal unavailable. Navigation and portfolio records remain available.</p>
+                        <AccessibleData />
+                    </>
+                )}
             </main>
-            <p aria-live="polite" className={state.phase === 'traveling' ? 'secrets-travel-status' : 'secrets-visually-hidden'}>{status}</p>
-            {(sceneFailed || !assetManifest) && <p className="secrets-scene-fallback" role="status">3D scene unavailable. Use the field guide to investigate every signal.</p>}
-            {dialogTarget && (
-                <DiscoveryWindow
-                    captureUrls={captureUrls}
-                    key={dialogTarget}
-                    onClose={closeDiscovery}
-                    onSelect={setSelectedProject}
-                    selectedProject={selectedProject}
-                    target={dialogTarget}
-                />
-            )}
-            {state.phase === 'intro' && <Intro onSkip={skipIntro} />}
+            <SoundControls inactive={intro && !failed} onChange={setSettings} onUnlock={unlock} settings={settings} />
+            {intro && !failed && <Intro onComplete={finishIntro} reducedMotion={reducedMotion} />}
         </div>
     );
 };

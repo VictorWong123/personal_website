@@ -2,12 +2,8 @@ const requiredHeroClips = ['idle', 'intro', 'walk', 'run', 'turnLeft', 'turnRigh
 const requiredDogClips = ['idle', 'walk', 'run', 'sit', 'stand', 'look'];
 
 export const secretsAssetManifest = {
-    environment: {
-        url: '/secrets/models/terrain-projector.glb',
-        scale: 1,
-    },
     hero: {
-        url: '/secrets/models/hooded-robot.glb',
+        url: '/secrets/models/hooded-robot-refined.glb',
         scale: 1,
         forward: [0, 0, 1],
         clips: {
@@ -69,10 +65,6 @@ const validateCharacter = (name, asset, requiredClips) => {
 };
 
 export const validateAssetManifest = manifest => {
-    if (!manifest?.environment?.url || !Number.isFinite(manifest.environment.scale)) {
-        throw new Error('Environment needs an explicit url and scale');
-    }
-
     validateCharacter('Hero', manifest.hero, requiredHeroClips);
     validateCharacter('Dog', manifest.dog, requiredDogClips);
     return manifest;

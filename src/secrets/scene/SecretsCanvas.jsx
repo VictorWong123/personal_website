@@ -87,7 +87,7 @@ const ScenePreparer = ({ onError, onReady }) => {
     return null;
 };
 
-const ValidatedCanvas = ({ assetManifest, onError, onReady, selectedProject, selectedProjectImage, ...sceneProps }) => {
+const ValidatedCanvas = ({ assetManifest, highQuality = true, onError, onReady, projectImage, selectedProject, ...sceneProps }) => {
     const [prepared, setPrepared] = useState(false);
     const validatedManifest = useMemo(() => validateAssetManifest(assetManifest), [assetManifest]);
     const motionActive = !sceneProps.reducedMotion;
@@ -96,9 +96,7 @@ const ValidatedCanvas = ({ assetManifest, onError, onReady, selectedProject, sel
         visible: sceneProps.visible,
     }, motionActive);
     const frameLoop = prepared ? requestedFrameLoop : 'never';
-    const dpr = /** @type {number | [number, number]} */ (
-        typeof window !== 'undefined' && window.innerWidth < 640 ? 1 : [1, 1.5]
-    );
+    const dpr = /** @type {number | [number, number]} */ (highQuality ? [1, 1.5] : 1);
     const handlePrepared = useCallback(() => {
         setPrepared(true);
         onReady();
@@ -118,11 +116,11 @@ const ValidatedCanvas = ({ assetManifest, onError, onReady, selectedProject, sel
                     canvas.setAttribute('aria-hidden', 'true');
                     canvas.tabIndex = -1;
                 }}
-                shadows
+                shadows={false}
             >
                 <FrameLoopController
                     mode={frameLoop}
-                    viewKey={`${sceneProps.destination}:${sceneProps.destinationTarget}:${sceneProps.activeTarget}:${selectedProjectImage}`}
+                    viewKey={`${sceneProps.section}:${sceneProps.projectOpen}:${projectImage}`}
                 />
                 <ContextEvents onError={onError} />
                 <Suspense fallback={null}>
@@ -130,7 +128,7 @@ const ValidatedCanvas = ({ assetManifest, onError, onReady, selectedProject, sel
                         {...sceneProps}
                         assetManifest={validatedManifest}
                         selectedProject={selectedProject}
-                        selectedProjectImage={selectedProjectImage}
+                        projectImage={projectImage}
                     />
                     <ScenePreparer onError={onError} onReady={handlePrepared} />
                 </Suspense>
