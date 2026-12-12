@@ -69,7 +69,7 @@ const InitialFrameSignal = ({ onReady }) => {
     return null;
 };
 
-const ValidatedCanvas = ({ assetManifest, highQuality = true, onError, onReady, projectImage, selectedProject, ...sceneProps }) => {
+const ValidatedCanvas = ({ assetManifest, onError, onReady, projectImage, quality = 'auto', selectedProject, ...sceneProps }) => {
     const [prepared, setPrepared] = useState(false);
     const validatedManifest = useMemo(() => validateAssetManifest(assetManifest), [assetManifest]);
     const motionActive = !sceneProps.reducedMotion;
@@ -78,7 +78,13 @@ const ValidatedCanvas = ({ assetManifest, highQuality = true, onError, onReady, 
         visible: sceneProps.visible,
     }, motionActive);
     const frameLoop = prepared ? requestedFrameLoop : 'always';
-    const dpr = /** @type {number | [number, number]} */ (highQuality ? [1, 1.5] : 1);
+    const dprByQuality = {
+        auto: /** @type {[number, number]} */ ([1, 1.5]),
+        full: /** @type {[number, number]} */ ([1.5, 2]),
+        low: 1,
+        medium: 1.25,
+    };
+    const dpr = /** @type {number | [number, number]} */ (dprByQuality[quality] || dprByQuality.auto);
     const handlePrepared = useCallback(() => {
         setPrepared(true);
         onReady();

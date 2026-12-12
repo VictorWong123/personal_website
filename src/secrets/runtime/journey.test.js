@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
     MAX_FRAME_DELTA,
     advanceFollower,
+    clampFloorTarget,
     clampFrameDelta,
     createPathSampler,
     dampAngle,
@@ -11,6 +12,7 @@ import {
     recordPathPosition,
     samplePath,
     sampleRecordedPath,
+    stopShortOfTarget,
 } from './journey.js';
 
 test('path progress follows distance across unequal segments', () => {
@@ -86,6 +88,16 @@ test('follower settles at its target with bounded braking', () => {
     assert.equal(follower.arrived, true);
     assert.deepEqual(follower.position, [0.5, 0, 0]);
     assert.equal(follower.speed, 0);
+});
+
+test('home floor targets stay inside the safe performance area', () => {
+    assert.deepEqual(clampFloorTarget([8, 0, -9]), [2.45, 0, -1.45]);
+    assert.deepEqual(clampFloorTarget([-8, 0, 9]), [-2.45, 0, 1.65]);
+});
+
+test('companion follow target keeps a comfortable stopping distance', () => {
+    assert.deepEqual(stopShortOfTarget([0, 0, 0], [1, 0, 0], 0.3), [0.7, 0, 0]);
+    assert.deepEqual(stopShortOfTarget([0.8, 0, 0], [1, 0, 0], 0.3), [0.8, 0, 0]);
 });
 
 test('recorded history remains bounded during a long idle', () => {

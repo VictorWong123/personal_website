@@ -12,7 +12,10 @@ import {
 } from './shaders.js';
 
 export const GroundEffect = () => {
-    const uniforms = useMemo(() => ({}), []);
+    const uniforms = useMemo(() => ({ uTime: { value: 0 } }), []);
+    useFrame((_, delta) => {
+        uniforms.uTime.value += delta;
+    });
 
     return (
         <mesh position-y={0.008} rotation-x={-Math.PI / 2}>
@@ -28,6 +31,70 @@ export const GroundEffect = () => {
     );
 };
 
+export const HomeFloorSignal = ({ target }) => {
+    const group = useRef(null);
+    const points = useRef(null);
+    const particles = useMemo(() => {
+        const values = new Float32Array(36 * 3);
+        for (let index = 0; index < 36; index += 1) {
+            const angle = index * 2.39996;
+            const radius = 0.12 + (index % 9) * 0.025;
+            values[index * 3] = Math.cos(angle) * radius;
+            values[index * 3 + 1] = (index % 7) * 0.018;
+            values[index * 3 + 2] = Math.sin(angle) * radius;
+        }
+        return values;
+    }, []);
+
+    useFrame(state => {
+        if (!group.current) return;
+        group.current.visible = target.current.active;
+        group.current.position.fromArray(target.current.position);
+        group.current.rotation.y = state.clock.elapsedTime * 0.42;
+        const attribute = points.current?.geometry.attributes.position;
+        if (!attribute) return;
+        for (let index = 0; index < attribute.count; index += 1) {
+            const baseY = (index % 7) * 0.018;
+            attribute.setY(index, (baseY + state.clock.elapsedTime * 0.11 + (index % 5) * 0.025) % 0.24);
+        }
+        attribute.needsUpdate = true;
+    });
+
+    return (
+        <group ref={group} visible={false}>
+            {[0.22, 0.34, 0.48].map((radius, index) => (
+                <mesh key={radius} position-y={0.018 + index * 0.002} rotation-x={-Math.PI / 2}>
+                    <torusGeometry args={[radius, 0.008 - index * 0.0015, 6, 64]} />
+                    <meshBasicMaterial blending={AdditiveBlending} color="#72ffda" depthWrite={false} opacity={0.66} transparent toneMapped={false} />
+                </mesh>
+            ))}
+            {Array.from({ length: 16 }, (_, index) => {
+                const angle = index / 16 * Math.PI * 2;
+                return (
+                    <mesh key={`segment-${index}`} position={[Math.cos(angle) * 0.43, 0.025, Math.sin(angle) * 0.43]} rotation-y={-angle}>
+                        <boxGeometry args={[0.1, 0.008, 0.018]} />
+                        <meshBasicMaterial blending={AdditiveBlending} color="#91ffe8" depthWrite={false} opacity={0.95} transparent toneMapped={false} />
+                    </mesh>
+                );
+            })}
+            <mesh position-y={0.02} rotation-x={-Math.PI / 2}>
+                <planeGeometry args={[0.7, 0.012]} />
+                <meshBasicMaterial blending={AdditiveBlending} color="#9dffec" depthWrite={false} opacity={0.9} transparent toneMapped={false} />
+            </mesh>
+            <mesh position-y={0.021} rotation-x={-Math.PI / 2} rotation-z={Math.PI / 2}>
+                <planeGeometry args={[0.7, 0.012]} />
+                <meshBasicMaterial blending={AdditiveBlending} color="#9dffec" depthWrite={false} opacity={0.9} transparent toneMapped={false} />
+            </mesh>
+            <points position-y={0.03} ref={points}>
+                <bufferGeometry>
+                    <bufferAttribute args={[particles, 3]} attach="attributes-position" />
+                </bufferGeometry>
+                <pointsMaterial blending={AdditiveBlending} color="#8affe5" depthWrite={false} opacity={0.9} size={0.036} transparent toneMapped={false} />
+            </points>
+        </group>
+    );
+};
+
 const HologramSurface = ({ position, texture }) => {
     const mesh = useRef(/** @type {import('three').Mesh | null} */ (null));
     const { camera } = useThree();
@@ -38,10 +105,17 @@ const HologramSurface = ({ position, texture }) => {
         uTexture: { value: texture },
         uTime: { value: 0 },
     }), [texture]);
+    const reveal = useRef(0);
 
     useFrame((_, delta) => {
         uniforms.uTime.value += delta;
-        mesh.current?.lookAt(camera.position);
+        if (!mesh.current) return;
+        reveal.current = Math.min(1, reveal.current + delta * 1.7);
+        const eased = 1 - (1 - reveal.current) ** 3;
+        mesh.current.scale.set(0.92 + eased * 0.08, Math.max(0.025, eased), 1);
+        const material = Array.isArray(mesh.current.material) ? mesh.current.material[0] : mesh.current.material;
+        material.opacity = eased;
+        mesh.current.lookAt(camera.position);
     });
 
     return (
@@ -57,6 +131,28 @@ const HologramSurface = ({ position, texture }) => {
                 vertexShader={hologramVertexShader}
             />
         </mesh>
+    );
+};
+
+const ProjectorRings = ({ position }) => {
+    const group = useRef(null);
+    useFrame(state => {
+        if (!group.current) return;
+        group.current.children.forEach((ring, index) => {
+            const phase = (state.clock.elapsedTime * 0.55 + index / 3) % 1;
+            ring.scale.setScalar(0.78 + phase * 0.52);
+            ring.material.opacity = (1 - phase) * 0.42;
+        });
+    });
+    return (
+        <group ref={group}>
+            {[0.38, 0.52, 0.68].map(radius => (
+                <mesh key={radius} position={[position[0], position[1] + 0.012, position[2]]} rotation-x={-Math.PI / 2}>
+                    <torusGeometry args={[radius, 0.006, 6, 64]} />
+                    <meshBasicMaterial blending={AdditiveBlending} color="#5ee4cb" depthWrite={false} opacity={0.32} transparent toneMapped={false} />
+                </mesh>
+            ))}
+        </group>
     );
 };
 
@@ -168,7 +264,7 @@ const HologramParticles = ({ position }) => {
     );
 };
 
-export const ProjectorEffect = ({ imageUrl, position = [5.5, 0, 3.5], project }) => (
+export const ProjectorEffect = ({ imageUrl, position = [5.5, 0, 3.5], project, revealed = true }) => (
     <group>
         <mesh position={[position[0], position[1] + 0.08, position[2]]} receiveShadow>
             <cylinderGeometry args={[0.34, 0.44, 0.12, 48]} />
@@ -178,14 +274,9 @@ export const ProjectorEffect = ({ imageUrl, position = [5.5, 0, 3.5], project })
             <torusGeometry args={[0.27, 0.018, 10, 64]} />
             <meshBasicMaterial color="#84ffe9" />
         </mesh>
-        {[0.38, 0.52, 0.68].map(radius => (
-            <mesh key={radius} position={[position[0], position[1] + 0.012, position[2]]} rotation-x={-Math.PI / 2}>
-                <torusGeometry args={[radius, 0.006, 6, 64]} />
-                <meshBasicMaterial color="#5ee4cb" opacity={0.32} transparent />
-            </mesh>
-        ))}
+        <ProjectorRings position={position} />
         <ProjectorBeam position={position} />
-        <HologramMedia imageUrl={imageUrl} position={position} project={project} />
-        <HologramParticles position={position} />
+        {revealed && <HologramMedia imageUrl={imageUrl} position={position} project={project} />}
+        {revealed && <HologramParticles position={position} />}
     </group>
 );

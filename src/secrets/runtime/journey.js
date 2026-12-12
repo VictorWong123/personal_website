@@ -20,6 +20,24 @@ export const measureWorldSpeed = (previous, current, delta) => (
     delta > 0 ? distance(previous, current) / delta : 0
 );
 
+export const clampFloorTarget = ([x, y, z], {
+    maxX = 2.45,
+    maxZ = 1.65,
+    minZ = -1.45,
+} = {}) => [
+    Math.max(-maxX, Math.min(maxX, x)),
+    y,
+    Math.max(minZ, Math.min(maxZ, z)),
+];
+
+export const stopShortOfTarget = (position, target, distanceFromTarget = 0.34) => {
+    const remaining = distance(position, target);
+    if (remaining <= distanceFromTarget || remaining === 0) {
+        return [...position];
+    }
+    return lerpPoint(position, target, (remaining - distanceFromTarget) / remaining);
+};
+
 export const dampAngle = (current, target, smoothing, delta) => {
     const shortestTurn = Math.atan2(Math.sin(target - current), Math.cos(target - current));
     return current + shortestTurn * (1 - Math.exp(-smoothing * clampFrameDelta(delta)));

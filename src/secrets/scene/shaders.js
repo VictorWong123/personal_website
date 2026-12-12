@@ -10,6 +10,7 @@ export const groundVertexShader = `
 
 export const groundFragmentShader = `
     varying vec2 vWorldXZ;
+    uniform float uTime;
 
     float hash(vec2 point) {
         return fract(sin(dot(point, vec2(127.1, 311.7))) * 43758.5453);
@@ -38,7 +39,11 @@ export const groundFragmentShader = `
         vec2 gridWidth = fwidth(gridPosition);
         vec2 grid = 1.0 - smoothstep(gridWidth, gridWidth * 2.2, abs(fract(gridPosition - 0.5) - 0.5));
         float gridLine = max(grid.x, grid.y) * 0.045;
-        float terrain = terrainNoise(vWorldXZ * 0.23);
+        vec2 ripple = vec2(
+            sin(vWorldXZ.y * 0.42 + uTime * 0.24),
+            cos(vWorldXZ.x * 0.37 - uTime * 0.2)
+        ) * 0.045;
+        float terrain = terrainNoise((vWorldXZ + ripple) * 0.23);
         float contourField = terrain * 18.0;
         float contourDistance = abs(fract(contourField) - 0.5);
         float contourWidth = max(fwidth(contourField) * 0.22, 0.004);

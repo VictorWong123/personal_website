@@ -43,6 +43,8 @@ const AnimatedAsset = ({
     }, [scene]);
     const mixer = useMemo(() => new AnimationMixer(root), [root]);
     const gestureBlend = useRef(0);
+    const lookOffset = useRef({ x: 0, y: 0, z: 0 });
+    const headBaseRotation = useRef({ initialized: false, x: 0, y: 0, z: 0 });
     const glowSprites = useRef([]);
     const glowTexture = useMemo(() => {
         const canvas = document.createElement('canvas');
@@ -195,7 +197,23 @@ const AnimatedAsset = ({
             ));
         }
 
+        const animatedHead = root.getObjectByName('head');
+        if (animatedHead && headBaseRotation.current.initialized) {
+            animatedHead.rotation.set(
+                headBaseRotation.current.x,
+                headBaseRotation.current.y,
+                headBaseRotation.current.z,
+            );
+        }
         mixer.update(clampFrameDelta(delta));
+        if (animatedHead) {
+            headBaseRotation.current = {
+                initialized: true,
+                x: animatedHead.rotation.x,
+                y: animatedHead.rotation.y,
+                z: animatedHead.rotation.z,
+            };
+        }
         const blinkPhase = state.clock.elapsedTime % 4.2;
         const blink = blinkPhase > 3.72 && blinkPhase < 3.9
             ? Math.max(0.08, Math.abs(blinkPhase - 3.81) / 0.09)
@@ -205,13 +223,17 @@ const AnimatedAsset = ({
             const base = sprite.userData.baseScale;
             sprite.scale.set(base * (1 + (1 - blink) * 0.16), base * blink, base);
         });
-        if (pointer && actionName === 'idle') {
-            const head = root.getObjectByName('head');
-            if (head) {
-                const look = 'current' in pointer ? pointer.current : pointer;
-                head.rotation.x = MathUtils.damp(head.rotation.x, look[1] * 0.12, 7, delta);
-                head.rotation.z = MathUtils.damp(head.rotation.z, -look[0] * 0.22, 7, delta);
-            }
+        const head = animatedHead;
+        if (head) {
+            const look = pointer && actionName === 'idle'
+                ? ('current' in pointer ? pointer.current : pointer)
+                : [0, 0];
+            lookOffset.current.x = MathUtils.damp(lookOffset.current.x, -look[1] * 0.14, 7, delta);
+            lookOffset.current.y = MathUtils.damp(lookOffset.current.y, look[0] * 0.34, 7, delta);
+            lookOffset.current.z = MathUtils.damp(lookOffset.current.z, -look[0] * 0.045, 7, delta);
+            head.rotation.x += lookOffset.current.x;
+            head.rotation.y += lookOffset.current.y;
+            head.rotation.z += lookOffset.current.z;
         }
         gestureBlend.current = MathUtils.damp(gestureBlend.current, gesture ? 1 : 0, 5, delta);
         if (gestureBlend.current > 0.001) {

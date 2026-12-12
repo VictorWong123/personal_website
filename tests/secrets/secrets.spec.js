@@ -157,9 +157,10 @@ test('companion, audio, and graphics controls change real experience state', asy
 
     const quality = page.getByRole('button', { name: 'Graphics quality' });
     const audioContextsBeforeQuality = await page.evaluate(() => window.createdAudioContexts);
-    await expect(quality).toHaveAttribute('aria-pressed', 'true');
     await quality.click();
-    await expect(quality).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('menuitemradio', { name: 'auto' })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('menuitemradio', { name: 'low' }).click();
+    await expect(quality).toHaveAttribute('aria-expanded', 'false');
     await expect.poll(() => page.evaluate(() => window.createdAudioContexts)).toBe(audioContextsBeforeQuality);
 
     const sound = page.getByRole('button', { name: 'Interface sounds' });
@@ -172,6 +173,32 @@ test('companion, audio, and graphics controls change real experience state', asy
 
     await page.getByRole('button', { name: 'Background music' }).click();
     await expect(page.getByRole('button', { name: 'Background music' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('home floor movement retargets the hero and dialogue supports keyboard questions', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await enterExperience(page);
+    const experience = page.locator('.secrets-experience');
+    await expect.poll(() => experience.getAttribute('data-hero-position')).not.toBeNull();
+    const before = await experience.getAttribute('data-hero-position');
+    const canvas = page.locator('canvas');
+    const canvasBox = await canvas.boundingBox();
+    await canvas.click({ position: { x: canvasBox.width * 0.18, y: canvasBox.height * 0.82 } });
+    await expect.poll(() => experience.getAttribute('data-hero-position')).not.toBe(before);
+    const firstTarget = await experience.getAttribute('data-hero-position');
+    await canvas.click({ position: { x: canvasBox.width * 0.72, y: canvasBox.height * 0.8 } });
+    await expect.poll(() => experience.getAttribute('data-hero-position')).not.toBe(firstTarget);
+
+    await page.getByRole('button', { name: 'Talk to Unit-01' }).click();
+    const dialogue = page.getByRole('dialog', { name: 'Talk with Unit-01' });
+    await expect(dialogue.getByRole('menuitem')).toHaveCount(5);
+    await dialogue.getByRole('menuitem').first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(dialogue.getByRole('menuitem').nth(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialogue).toContainText('Clarity, useful motion');
+    await page.keyboard.press('Escape');
+    await expect(dialogue).toHaveCount(0);
 });
 
 test('model failure leaves navigation and field notes available', async ({ page }) => {
