@@ -17,8 +17,8 @@ export const workExperience = [
         company: 'The First Electronics Corporation',
         title: 'Engineering Intern',
         date: 'Jun 2026 - Present',
-        description: '',
-        tech: [''],
+        description: 'Reduced manual data entry time by building an OCR pipeline with Tesseract.js and Python to convert legacy paper records into structured Excel data.',
+        tech: ['Python', 'Tesseract.js', 'OCR', 'Excel'],
     },
     {
         company: 'Union College',
