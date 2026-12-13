@@ -274,7 +274,7 @@ test('home floor movement retargets the hero and dialogue supports keyboard ques
     await page.keyboard.press('ArrowDown');
     await expect(dialogue.getByRole('menuitem').nth(1)).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(dialogue).toContainText('Undergraduate HCI Researcher at Union College');
+    await expect(dialogue).toContainText('Engineering Intern at The First Electronics Corporation. Reduced manual data entry time by building an OCR pipeline');
     await page.keyboard.press('Escape');
     await expect(dialogue).toHaveCount(0);
 });
