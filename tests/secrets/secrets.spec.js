@@ -37,7 +37,7 @@ test('startup survives delayed shader completion without eager Works media', asy
     await expect(page.getByRole('button', { name: 'Talk to Unit-01' })).toBeVisible();
     expect(worksImageRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
-    await page.getByRole('button', { name: 'works', exact: true }).click();
+    await page.getByRole('button', { name: 'projects', exact: true }).click();
     await expect.poll(() => worksImageRequests.length).toBe(1);
 });
 
@@ -46,7 +46,7 @@ test('intro, spatial navigation, archive preview, and project detail work', asyn
     await enterExperience(page);
     await expect(page.getByText('The signal room')).toBeVisible();
 
-    await page.getByRole('button', { name: 'works', exact: true }).click();
+    await page.getByRole('button', { name: 'projects', exact: true }).click();
     const list = page.getByRole('list', { name: 'Projects' });
     await expect(list).toBeVisible();
     const selectedProject = list.getByRole('listitem').filter({ hasText: 'FlexFlow' }).getByRole('button');
@@ -92,24 +92,48 @@ test('intro text and skip link dismiss the modal and move focus into the interfa
     await expect(page.locator('#secrets-interface')).toBeFocused();
 });
 
-test('about and unlock progress expose real portfolio information', async ({ page }) => {
+test('about information and the discovered Signbook remain available without Unlocks UI', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await enterExperience(page);
+    await expect(page.getByRole('button', { name: 'Unlocks' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'projects', exact: true }).click();
     await page.getByRole('button', { name: 'about', exact: true }).click();
-    await page.locator('.secrets-about-dialogue .secrets-dialogue').click();
-    await expect(page.getByRole('heading', { name: 'Victor Wong' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Software Engineer.' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Download résumé' })).toHaveAttribute('href', /Victor_wong_resume\.pdf/);
-    await page.getByRole('button', { name: 'Unlocks' }).click();
-    await expect(page.getByText(/signals recovered/)).toBeVisible();
-    await expect(page.getByText('◆ Profile read')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'signbook', exact: true })).toBeVisible();
+});
+
+test('legacy visit progress preserves returning welcome and Signbook discovery', async ({ page }) => {
+    await page.addInitScript(() => {
+        window.localStorage.setItem('secrets-unlocks-v1', JSON.stringify(['works', 'about', 'companion']));
+    });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/secrets');
+    await expect(page.getByRole('dialog')).toContainText('Welcome back, traveler.');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'signbook', exact: true })).toBeVisible();
 });
 
 test('enabling reduced motion during archive travel settles immediately', async ({ page }) => {
     await enterExperience(page);
-    await page.getByRole('button', { name: 'works', exact: true }).click();
+    await page.getByRole('button', { name: 'projects', exact: true }).click();
     await expect(page.getByRole('list', { name: 'Projects' })).toHaveCount(0);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(page.getByRole('list', { name: 'Projects' })).toBeVisible();
+});
+
+test('Home location beacons reveal real experience, education, and skills content', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await enterExperience(page);
+
+    await page.getByRole('button', { name: 'Experience', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'experience' })).toContainText('The First Electronics Corporation');
+    await page.getByRole('button', { name: 'home', exact: true }).click();
+    await page.getByRole('button', { name: 'Education', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'education' })).toContainText('Union College');
+    await page.getByRole('button', { name: 'home', exact: true }).click();
+    await page.getByRole('button', { name: 'Skills', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'skills' })).toBeVisible();
 });
 
 test('companion, audio, and graphics controls change real experience state', async ({ page }) => {
@@ -151,9 +175,6 @@ test('companion, audio, and graphics controls change real experience state', asy
     await enterExperience(page);
     await page.getByRole('button', { name: /Greet companion/ }).click();
     await expect(page.getByRole('button', { name: /Signal received/ })).toBeVisible();
-    await page.getByRole('button', { name: 'Unlocks' }).click();
-    await expect(page.getByText('◆ Companion found')).toBeVisible();
-    await page.keyboard.press('Escape');
 
     const quality = page.getByRole('button', { name: 'Graphics quality' });
     const audioContextsBeforeQuality = await page.evaluate(() => window.createdAudioContexts);
@@ -168,11 +189,63 @@ test('companion, audio, and graphics controls change real experience state', asy
     await sound.click();
     await expect(sound).toHaveAttribute('aria-pressed', 'false');
     await expect.poll(() => page.evaluate(() => window.createdAudioContexts)).toBe(audioContextsBeforeMute);
-    await page.getByRole('button', { name: 'works', exact: true }).click();
+    await page.getByRole('button', { name: 'projects', exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.createdAudioContexts)).toBe(audioContextsBeforeMute);
 
     await page.getByRole('button', { name: 'Background music' }).click();
     await expect(page.getByRole('button', { name: 'Background music' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Home contact controls copy complete values without navigating', async ({ page }) => {
+    await page.addInitScript(() => {
+        window.clipboardWrites = [];
+        Object.defineProperty(Navigator.prototype, 'clipboard', {
+            configurable: true,
+            get() {
+                return {
+                    writeText(value) {
+                        window.clipboardWrites.push(value);
+                        return Promise.resolve();
+                    },
+                };
+            },
+        });
+    });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await enterExperience(page);
+    const initialUrl = page.url();
+
+    await page.getByRole('button', { name: 'Copy Email' }).click();
+    await expect(page.getByRole('button', { name: 'Copy Email' })).toContainText('Copied');
+    await page.getByRole('button', { name: 'Copy GitHub' }).click();
+    await page.getByRole('button', { name: 'Copy LinkedIn' }).click();
+
+    await expect.poll(() => page.evaluate(() => window.clipboardWrites)).toEqual([
+        'victorwong315@gmail.com',
+        'https://github.com/VictorWong123',
+        'https://www.linkedin.com/in/victorw12/',
+    ]);
+    expect(page.url()).toBe(initialUrl);
+});
+
+test('clipboard denial exposes the original selectable URL casing', async ({ page }) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'clipboard', {
+            configurable: true,
+            get() {
+                return { writeText: () => Promise.reject(new Error('denied')) };
+            },
+        });
+    });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await enterExperience(page);
+    const github = page.getByRole('button', { name: 'Copy GitHub' });
+    await github.click();
+    const fallback = github.locator('.is-fallback');
+    await expect(fallback).toHaveText('https://github.com/VictorWong123');
+    await expect(fallback).toHaveCSS('user-select', 'text');
+    await page.keyboard.press('Escape');
+    await expect(fallback).toHaveCount(0);
 });
 
 test('home floor movement retargets the hero and dialogue supports keyboard questions', async ({ page }) => {
@@ -188,6 +261,11 @@ test('home floor movement retargets the hero and dialogue supports keyboard ques
     const firstTarget = await experience.getAttribute('data-hero-position');
     await canvas.click({ position: { x: canvasBox.width * 0.72, y: canvasBox.height * 0.8 } });
     await expect.poll(() => experience.getAttribute('data-hero-position')).not.toBe(firstTarget);
+    await canvas.hover({ position: { x: canvasBox.width * 0.03, y: canvasBox.height * 0.7 } });
+    await expect.poll(async () => {
+        const target = await experience.getAttribute('data-floor-target');
+        return Math.abs(Number(target?.split(',')[0]));
+    }).toBeGreaterThan(1.55);
 
     await page.getByRole('button', { name: 'Talk to Unit-01' }).click();
     const dialogue = page.getByRole('dialog', { name: 'Talk with Unit-01' });
@@ -196,7 +274,7 @@ test('home floor movement retargets the hero and dialogue supports keyboard ques
     await page.keyboard.press('ArrowDown');
     await expect(dialogue.getByRole('menuitem').nth(1)).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(dialogue).toContainText('Clarity, useful motion');
+    await expect(dialogue).toContainText('Undergraduate HCI Researcher at Union College');
     await page.keyboard.press('Escape');
     await expect(dialogue).toHaveCount(0);
 });

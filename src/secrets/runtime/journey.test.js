@@ -4,6 +4,7 @@ import {
     MAX_FRAME_DELTA,
     advanceFollower,
     clampFloorTarget,
+    clipFloorRayToDepth,
     clampFrameDelta,
     createPathSampler,
     dampAngle,
@@ -93,6 +94,16 @@ test('follower settles at its target with bounded braking', () => {
 test('home floor targets stay inside the safe performance area', () => {
     assert.deepEqual(clampFloorTarget([8, 0, -9]), [2.45, 0, -1.45]);
     assert.deepEqual(clampFloorTarget([-8, 0, 9]), [-2.45, 0, 1.65]);
+});
+
+test('far floor targets preserve horizontal ray registration at the depth limit', () => {
+    const clipped = clipFloorRayToDepth(
+        [0, 1, 5],
+        [0.5, -0.05, -1],
+        [10, 0, -15],
+        { minZ: -9, maxZ: 4.4 },
+    );
+    assert.deepEqual(clipped, [7, 0, -9]);
 });
 
 test('companion follow target keeps a comfortable stopping distance', () => {

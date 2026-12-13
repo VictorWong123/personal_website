@@ -1,17 +1,11 @@
 import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Environment, Lightformer, MeshReflectorMaterial } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
-import { MathUtils, Vector3 } from 'three';
+import { MathUtils, Plane, Raycaster, Vector3 } from 'three';
 import AnimatedAsset from './AnimatedAsset.jsx';
 import { GroundEffect, HomeFloorSignal, ProjectorEffect } from './Effects.jsx';
-import { advanceFollower, clampFloorTarget, dampAngle, stopShortOfTarget } from '../runtime/journey.js';
-
-const SECTION_POSES = {
-    home: [0, 0, 0],
-    works: [-0.84, 0, -1.2],
-    signbook: [0, 0, -0.35],
-    about: [0.55, 0, 0],
-};
+import { advanceFollower, clampFloorTarget, clipFloorRayToDepth, dampAngle, stopShortOfTarget } from '../runtime/journey.js';
+import { findHomeLocationAt, HOME_LOCATIONS, SECTION_POSES } from '../runtime/locations.js';
 
 const StudioLighting = memo(() => (
     <>
@@ -47,8 +41,9 @@ const SceneCamera = ({ aboutRevealed, actorWorld, intro, pointer, projectOpen, r
             desiredPosition = new Vector3(0, 1.5, 2.35);
             desiredTarget = new Vector3(0, 1.25, 0);
         } else if (section === 'about') {
-            desiredPosition = new Vector3(aboutRevealed ? 0.34 : 0.55, 1.45, portrait ? 1.8 : aboutRevealed ? 1.38 : 1.1);
-            desiredTarget = new Vector3(aboutRevealed ? 0.34 : 0.55, aboutRevealed ? 1.62 : 1.68, 0);
+            const pose = SECTION_POSES.about;
+            desiredPosition = new Vector3(pose[0] + (portrait ? -0.8 : aboutRevealed ? -0.35 : 0), portrait ? 1.35 : 1.45, pose[2] + (portrait ? 4.8 : aboutRevealed ? 3.1 : 2.55));
+            desiredTarget = new Vector3(pose[0] + (portrait ? -0.55 : -0.2), portrait ? 1.08 : aboutRevealed ? 1.5 : 1.62, pose[2]);
         } else if (section === 'works') {
             desiredPosition = new Vector3(portrait ? 1.05 : 0, portrait ? 2.1 : 1.87, portrait ? 7 : 3.45);
             desiredTarget = new Vector3(portrait ? 1.05 : projectOpen ? 0 : -0.1, projectOpen ? 1.4 : portrait ? 1.25 : 1.65, -1);
@@ -56,6 +51,15 @@ const SceneCamera = ({ aboutRevealed, actorWorld, intro, pointer, projectOpen, r
             const selectedX = [-1.25, 0, 1.25][signbookSelection] || 0;
             desiredPosition = new Vector3(selectedX * 0.38, portrait ? 1.6 : 1.25, portrait ? 7.2 : 5.8);
             desiredTarget = new Vector3(selectedX * 0.72, 0.82, -0.55);
+        } else if (['experience', 'education', 'skills'].includes(section)) {
+            const pose = SECTION_POSES[section];
+            const composition = {
+                experience: [-0.55, 1.55, 4.9, -0.58, 1.08],
+                education: [0.9, 2.05, 5.5, -0.42, 1.0],
+                skills: [-1.15, 1.2, 4.25, -0.62, 1.18],
+            }[section];
+            desiredPosition = new Vector3(pose[0] + composition[0], portrait ? 1.55 : composition[1], pose[2] + (portrait ? 6.3 : composition[2]));
+            desiredTarget = new Vector3(pose[0] + composition[3], composition[4], pose[2]);
         } else {
             const look = 'current' in pointer ? pointer.current : pointer;
             const parallax = reducedMotion ? 0 : look[0] * (portrait ? 0.16 : 0.26);
@@ -89,8 +93,10 @@ const reportScreenPosition = (object, localHeight, camera, size, onActorPosition
     if (!object || !onActorPosition) return;
     const position = new Vector3(0, localHeight, 0);
     object.localToWorld(position);
+    const distance = camera.position.distanceTo(position);
     position.project(camera);
     onActorPosition(actor, {
+        scale: MathUtils.clamp(5 / distance, 0.45, 1.5),
         x: (position.x * 0.5 + 0.5) * size.width,
         y: (-position.y * 0.5 + 0.5) * size.height,
     });
@@ -185,8 +191,15 @@ const Traveler = ({ actorWorld, assetManifest, homeTarget, intro, onActorPositio
             travel.current.elapsed = Math.min(duration, travel.current.elapsed + delta);
             const raw = travel.current.elapsed / duration;
             hero.current.position.lerpVectors(travel.current.from, travel.current.to, MathUtils.smootherstep(raw, 0, 1));
-            const worksHeading = projectOpen ? 0 : 2.68;
-            hero.current.rotation.y = section === 'works' ? worksHeading : Math.sin(raw * Math.PI) * .8;
+            const finalHeading = section === 'works' && !projectOpen ? 2.68 : 0;
+            const travelHeading = Math.atan2(
+                travel.current.to.x - travel.current.from.x,
+                travel.current.to.z - travel.current.from.z,
+            );
+            const targetHeading = raw > 0.78
+                ? travelHeading + Math.atan2(Math.sin(finalHeading - travelHeading), Math.cos(finalHeading - travelHeading)) * MathUtils.smootherstep((raw - 0.78) / 0.22, 0, 1)
+                : travelHeading;
+            hero.current.rotation.y = dampAngle(hero.current.rotation.y, targetHeading, 11, delta);
             if (raw >= 1) travel.current.active = false;
         } else {
             const amount = reducedMotion ? 1 : 1 - Math.exp(-delta * 2.6);
@@ -245,7 +258,7 @@ const Companion = ({ asset, cursorTarget, onActorPosition, reaction, reducedMoti
 
     useEffect(() => {
         if (!dog.current) return;
-        dog.current.position.set(size.height > size.width ? 1.13 : 1.5, 0, 0.05);
+        dog.current.position.set(size.height > size.width ? -0.75 : 2.1, 0, -2.7);
         speed.current = 0;
         worldSpeed.current = 0;
     }, [size.height, size.width]);
@@ -281,24 +294,51 @@ const Companion = ({ asset, cursorTarget, onActorPosition, reaction, reducedMoti
     });
 
     return (
-        <group position={[size.height > size.width ? 1.13 : 1.5, 0, 0.05]} ref={dog}>
+        <group position={[size.height > size.width ? -0.75 : 2.1, 0, -2.7]} ref={dog}>
             <AnimatedAsset actionName={action} asset={asset} reducedMotion={reducedMotion} worldSpeedRef={worldSpeed} />
         </group>
     );
 };
 
-const HomeInteraction = ({ cursorTarget, homeTarget, onMove }) => {
-    const { invalidate, pointer, size } = useThree();
+const HomeInteraction = ({ cursorTarget, homeTarget, onNavigate, onTarget }) => {
+    const { camera, invalidate, pointer, size } = useThree();
+    const raycaster = useMemo(() => new Raycaster(), []);
+    const floorPlane = useMemo(() => new Plane(new Vector3(0, 1, 0), 0), []);
+    const rayTarget = useMemo(() => new Vector3(), []);
+    const placeCursorFromRay = () => {
+        raycaster.setFromCamera(pointer, camera);
+        if (!raycaster.ray.intersectPlane(floorPlane, rayTarget)) return false;
+        const clipped = clipFloorRayToDepth(
+            /** @type {[number, number, number]} */ (raycaster.ray.origin.toArray()),
+            /** @type {[number, number, number]} */ (raycaster.ray.direction.toArray()),
+            /** @type {[number, number, number]} */ (rayTarget.toArray()),
+        );
+        cursorTarget.current.position = clampFloorTarget(/** @type {[number, number, number]} */ (clipped), {
+            maxX: 30,
+            maxZ: 4.4,
+            minZ: -9,
+        });
+        onTarget?.(cursorTarget.current.position);
+        return true;
+    };
     useFrame(() => {
-        if (pointer.y > 0.18) cursorTarget.current.active = false;
+        if (pointer.y > 0.18) {
+            cursorTarget.current.active = false;
+            return;
+        }
+        if (!cursorTarget.current.active) return;
+        placeCursorFromRay();
     });
-    const updateCursor = event => {
+    const updateCursor = () => {
+        if (pointer.y > 0.18) {
+            cursorTarget.current.active = false;
+            invalidate();
+            return false;
+        }
         cursorTarget.current.active = true;
-        const portrait = size.height > size.width;
-        cursorTarget.current.position = clampFloorTarget([event.point.x, 0, event.point.z], portrait
-            ? { maxX: 0.82, maxZ: 0.86, minZ: -0.42 }
-            : { maxX: Math.min(1.85, size.width / size.height * 1.3), maxZ: 1.25, minZ: -1.0 });
+        if (!placeCursorFromRay()) return false;
         invalidate();
+        return true;
     };
     const deactivateCursor = () => {
         cursorTarget.current.active = false;
@@ -306,13 +346,23 @@ const HomeInteraction = ({ cursorTarget, homeTarget, onMove }) => {
     };
     const moveHero = event => {
         event.stopPropagation();
-        updateCursor(event);
+        const location = findHomeLocationAt([event.point.x, 0, event.point.z]);
+        if (location) {
+            cursorTarget.current.active = false;
+            onNavigate?.(location.id);
+            invalidate();
+            return;
+        }
+        if (!updateCursor()) return;
+        const portrait = size.height > size.width;
+        const safeTarget = clampFloorTarget([event.point.x, 0, event.point.z], portrait
+            ? { maxX: 0.82, maxZ: 0.86, minZ: -0.42 }
+            : { maxX: Math.min(1.85, size.width / size.height * 1.3), maxZ: 1.25, minZ: -1.0 });
         homeTarget.current = {
-            position: [...cursorTarget.current.position],
+            position: safeTarget,
             reset: false,
             version: homeTarget.current.version + 1,
         };
-        onMove?.();
         invalidate();
     };
 
@@ -325,12 +375,56 @@ const HomeInteraction = ({ cursorTarget, homeTarget, onMove }) => {
                 position-y={0.012}
                 rotation-x={-Math.PI / 2}
             >
-                <planeGeometry args={[8, 6]} />
+                <planeGeometry args={[80, 40]} />
                 <meshBasicMaterial color="#000000" colorWrite={false} depthWrite={false} transparent />
             </mesh>
             <HomeFloorSignal target={cursorTarget} />
         </>
     );
+};
+
+const HomeBeacons = ({ onNavigate, onPosition }) => {
+    const { camera, size } = useThree();
+    const beacons = useRef(new Map());
+    useFrame(state => {
+        camera.updateMatrixWorld(true);
+        HOME_LOCATIONS.forEach(location => {
+            const beacon = beacons.current.get(location.id);
+            if (!beacon) return;
+            beacon.rotation.y = state.clock.elapsedTime * 0.24;
+            const position = new Vector3(0, 0.2, 0);
+            beacon.localToWorld(position);
+            position.project(camera);
+            onPosition?.(location.id, {
+                x: (position.x * 0.5 + 0.5) * size.width,
+                y: (-position.y * 0.5 + 0.5) * size.height,
+            });
+        });
+    });
+
+    return HOME_LOCATIONS.map(location => (
+        <group
+            key={location.id}
+            onClick={event => {
+                event.stopPropagation();
+                onNavigate?.(location.id);
+            }}
+            position={/** @type {[number, number, number]} */ (location.position)}
+            ref={element => {
+                if (element) beacons.current.set(location.id, element);
+                else beacons.current.delete(location.id);
+            }}
+        >
+            <mesh position-y={0.025} rotation-x={-Math.PI / 2}>
+                <torusGeometry args={[0.14, 0.009, 6, 28]} />
+                <meshBasicMaterial color="#7af2d7" opacity={0.72} transparent toneMapped={false} />
+            </mesh>
+            <mesh position-y={0.12}>
+                <octahedronGeometry args={[0.055, 0]} />
+                <meshBasicMaterial color="#9effe9" toneMapped={false} />
+            </mesh>
+        </group>
+    ));
 };
 
 const SignbookFigures = ({ asset, onSelect, reducedMotion, selected }) => (
@@ -356,7 +450,45 @@ const SignbookFigures = ({ asset, onSelect, reducedMotion, selected }) => (
     </group>
 );
 
-const SecretsScene = ({ aboutRevealed = false, assetManifest, companionReaction = 0, intro = false, onActorPosition = null, onHomeMove = null, onSignbookSelect = null, pointer = [0, 0], projectImage, projectOpen = false, projectReady = true, reducedMotion = false, section = 'home', selectedProject, signbookSelection = 0, talking = false }) => {
+const LocationLandmark = ({ section }) => {
+    const position = SECTION_POSES[section];
+    return (
+        <group position={/** @type {[number, number, number]} */ (position)}>
+            {section === 'experience' && (
+                <group position={[-0.58, 0, -0.18]}>
+                    <mesh position-y={0.32}>
+                        <cylinderGeometry args={[0.008, 0.008, 0.64, 8]} />
+                        <meshBasicMaterial color="#4c9d8d" transparent opacity={0.65} />
+                    </mesh>
+                    {[0.08, 0.32, 0.56].map((y, index) => (
+                        <mesh key={y} position={[index % 2 ? 0.1 : -0.08, y, 0]}>
+                            <octahedronGeometry args={[0.045, 0]} />
+                            <meshBasicMaterial color="#8df7df" toneMapped={false} />
+                        </mesh>
+                    ))}
+                </group>
+            )}
+            {section === 'education' && (
+                <group position={[0.55, 0.25, -0.18]} rotation-x={0.65}>
+                    {[0.18, 0.31, 0.45].map((radius, index) => (
+                        <mesh key={radius} rotation-y={index * 0.7}>
+                            <torusGeometry args={[radius, 0.008, 6, 48]} />
+                            <meshBasicMaterial color="#77d8c4" opacity={0.4 + index * 0.14} transparent toneMapped={false} />
+                        </mesh>
+                    ))}
+                </group>
+            )}
+            {section === 'skills' && (
+                <mesh position={[-0.58, 0.28, -0.15]} rotation={[0.2, 0.55, 0]}>
+                    <boxGeometry args={[0.45, 0.45, 0.45]} />
+                    <meshBasicMaterial color="#8df7df" opacity={0.42} transparent wireframe toneMapped={false} />
+                </mesh>
+            )}
+        </group>
+    );
+};
+
+const SecretsScene = ({ aboutRevealed = false, assetManifest, companionReaction = 0, intro = false, onActorPosition = null, onBeaconPosition = null, onFloorTarget = null, onNavigate = null, onSignbookSelect = null, pointer = [0, 0], projectImage, projectOpen = false, projectReady = true, reducedMotion = false, section = 'home', selectedProject, signbookSelection = 0, talking = false }) => {
     const { invalidate, size } = useThree();
     const cursorTarget = useRef({ active: false, position: [1.5, 0, 0.05] });
     const homeTarget = useRef({ position: [0, 0, 0], reset: false, version: 0 });
@@ -397,7 +529,8 @@ const SecretsScene = ({ aboutRevealed = false, assetManifest, companionReaction 
         )}
         {section === 'home' && !intro && (
             <>
-                {!talking && <HomeInteraction cursorTarget={cursorTarget} homeTarget={homeTarget} onMove={onHomeMove} />}
+                {!talking && <HomeInteraction cursorTarget={cursorTarget} homeTarget={homeTarget} onNavigate={onNavigate} onTarget={onFloorTarget} />}
+                {!talking && <HomeBeacons onNavigate={onNavigate} onPosition={onBeaconPosition} />}
                 <Suspense fallback={null}>
                     <Companion asset={assetManifest.dog} cursorTarget={cursorTarget} onActorPosition={onActorPosition} reaction={companionReaction} reducedMotion={reducedMotion} />
                 </Suspense>
@@ -414,6 +547,7 @@ const SecretsScene = ({ aboutRevealed = false, assetManifest, companionReaction 
                 <SignbookFigures asset={assetManifest.hero} onSelect={onSignbookSelect} reducedMotion={reducedMotion} selected={signbookSelection} />
             </Suspense>
         )}
+        {['experience', 'education', 'skills'].includes(section) && <LocationLandmark section={section} />}
         </>
     );
 };

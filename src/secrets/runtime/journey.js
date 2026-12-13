@@ -30,6 +30,18 @@ export const clampFloorTarget = ([x, y, z], {
     Math.max(minZ, Math.min(maxZ, z)),
 ];
 
+export const clipFloorRayToDepth = (origin, direction, floorHit, {
+    maxZ = 4.4,
+    minZ = -9,
+} = {}) => {
+    const clippedZ = Math.max(minZ, Math.min(maxZ, floorHit[2]));
+    if (clippedZ === floorHit[2] || Math.abs(direction[2]) < Number.EPSILON) {
+        return [floorHit[0], 0, clippedZ];
+    }
+    const distanceAlongRay = (clippedZ - origin[2]) / direction[2];
+    return [origin[0] + direction[0] * distanceAlongRay, 0, clippedZ];
+};
+
 export const stopShortOfTarget = (position, target, distanceFromTarget = 0.34) => {
     const remaining = distance(position, target);
     if (remaining <= distanceFromTarget || remaining === 0) {

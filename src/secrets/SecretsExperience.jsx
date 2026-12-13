@@ -1,30 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { education, profile, projects, skillGroups, workExperience } from '../data/siteData.js';
+import EducationList from '../components/EducationList.jsx';
+import HomeIntro from '../components/HomeIntro.jsx';
+import SkillsList from '../components/SkillsList.jsx';
+import WorkList from '../components/WorkList.jsx';
 import useDocumentVisibility from './hooks/useDocumentVisibility.js';
 import usePrefersReducedMotion from './hooks/usePrefersReducedMotion.js';
 import { projectCaptureUrls, secretsAssetManifest } from './runtime/assetManifest.js';
+import { HOME_LOCATIONS } from './runtime/locations.js';
 import SecretsCanvas from './scene/SecretsCanvas.jsx';
 import './secrets.css';
 
-const NAV_ITEMS = ['home', 'works', 'about'];
-const UNLOCK_STORAGE_KEY = 'secrets-unlocks-v1';
-const ACHIEVEMENTS = [
-    ['scene', 'Scene initialized'],
-    ['contacted', 'Unit contacted'],
-    ['companion', 'Companion found'],
-    ['works', 'Archive opened'],
-    ['project', 'Project decoded'],
-    ['home', 'Map crossed'],
-    ['about', 'Profile read'],
-    ['audio', 'Audio channel tested'],
-    ['night', 'Night shift'],
+const NAV_ITEMS = [
+    ['home', 'home'],
+    ['works', 'projects'],
+    ['about', 'about'],
 ];
+const VISIT_STORAGE_KEY = 'secrets-unlocks-v1';
+const PERSISTED_VISITS = new Set(['scene', 'works', 'about']);
+const FEATURED_EXPERIENCE = workExperience.find(item => item.description) || workExperience[0];
 const HOME_QUESTIONS = [
-    ['What are you building?', 'I build thoughtful software where strong systems and expressive interfaces meet.'],
-    ['What do you care about?', 'Clarity, useful motion, accessible interaction, and details that reward attention.'],
-    ['What is your process?', 'I prototype the risky parts early, test with real constraints, then refine the whole experience.'],
-    ['Where can I see the work?', 'Open Works to browse selected projects, tools, and the decisions behind them.'],
-    ['How do we connect?', 'Use the links below or visit About. I am always glad to discuss an interesting problem.'],
+    ['What are you building?', `Selected projects include ${projects.slice(0, 4).map(project => project.title).join(', ')}. Open Projects to explore all of them.`],
+    ['What experience do you have?', `${FEATURED_EXPERIENCE.title} at ${FEATURED_EXPERIENCE.company}. ${FEATURED_EXPERIENCE.description}`],
+    ['What tools do you use?', skillGroups.flatMap(group => group.skills).slice(0, 8).join(', ')],
+    ['Where did you study?', `${education[0].degree} at ${education[0].school}. ${education[0].details[0] || ''}`.trim()],
+    ['How do we connect?', `Email ${profile.email}, or return Home to copy the full contact links.`],
 ];
 
 const playInterfaceTone = (enabled, frequency = 520) => {
@@ -66,32 +66,23 @@ const useTypedLine = (message, reducedMotion) => {
     return line;
 };
 
-const Header = ({ inactive, onNavigate, section, showSignbook, unlocks }) => (
+const Header = ({ inactive, onNavigate, section, showSignbook }) => (
     <header className="secrets-header" inert={inactive ? true : undefined}>
         <button className="secrets-wordmark" onClick={() => onNavigate('home')} type="button">
             Victor<br />Wong
         </button>
         <nav aria-label="3D portfolio">
-            {(showSignbook ? ['home', 'works', 'signbook', 'about'] : NAV_ITEMS).map(item => (
+            {(showSignbook ? [...NAV_ITEMS.slice(0, 2), ['signbook', 'signbook'], NAV_ITEMS[2]] : NAV_ITEMS).map(([id, label]) => (
                 <button
-                    aria-current={section === item ? 'page' : undefined}
-                    key={item}
-                    onClick={() => onNavigate(item)}
+                    aria-current={section === id ? 'page' : undefined}
+                    key={id}
+                    onClick={() => onNavigate(id)}
                     type="button"
                 >
-                    <span>{item}</span>
+                    <span>{label}</span>
                 </button>
             ))}
         </nav>
-        <button className="secrets-unlocks" popoverTarget="secrets-achievements" type="button">Unlocks</button>
-        <div className="secrets-achievements" id="secrets-achievements" popover="auto">
-            <p>{unlocks.size} / {ACHIEVEMENTS.length} signals recovered</p>
-            {ACHIEVEMENTS.map(([id, label]) => (
-                <span className={unlocks.has(id) ? 'is-unlocked' : ''} key={id}>
-                    {unlocks.has(id) ? '◆' : '◇'} {label}
-                </span>
-            ))}
-        </div>
     </header>
 );
 
@@ -131,7 +122,7 @@ const LoadingScreen = ({ onContinue, stalled }) => (
     </div>
 );
 
-const SoundControls = ({ inactive, onChange, onUnlock, settings }) => {
+const SoundControls = ({ inactive, onChange, settings }) => {
     const musicRef = useRef(null);
     const [qualityOpen, setQualityOpen] = useState(false);
 
@@ -164,10 +155,8 @@ const SoundControls = ({ inactive, onChange, onUnlock, settings }) => {
         onChange({ ...settings, [key]: enabled });
 
         if (key === 'music') {
-            onUnlock('audio');
             playInterfaceTone(settings.sound, 330);
         } else if (key === 'sound') {
-            if (enabled) onUnlock('audio');
             playInterfaceTone(enabled, 520);
         }
     };
@@ -223,13 +212,51 @@ const SoundControls = ({ inactive, onChange, onUnlock, settings }) => {
     );
 };
 
-const HomeOverlay = ({ onPet, onTalk, petResponse }) => {
+const HomeOverlay = ({ onNavigate, onPet, onTalk, petResponse }) => {
     const [showLocation, setShowLocation] = useState(true);
+    const [copyFeedback, setCopyFeedback] = useState(null);
+    const copyRequest = useRef(0);
+    const copyTimer = useRef(0);
 
     useEffect(() => {
         const timer = window.setTimeout(() => setShowLocation(false), 3200);
-        return () => window.clearTimeout(timer);
+        return () => {
+            window.clearTimeout(timer);
+            window.clearTimeout(copyTimer.current);
+            copyRequest.current += 1;
+        };
     }, []);
+
+    useEffect(() => {
+        if (copyFeedback?.kind !== 'fallback') return undefined;
+        const dismiss = event => {
+            if (event.key === 'Escape') setCopyFeedback(null);
+        };
+        window.addEventListener('keydown', dismiss);
+        return () => window.removeEventListener('keydown', dismiss);
+    }, [copyFeedback]);
+
+    const copyValue = async (label, value) => {
+        const request = copyRequest.current + 1;
+        copyRequest.current = request;
+        window.clearTimeout(copyTimer.current);
+        try {
+            if (!navigator.clipboard) throw new Error('Clipboard API unavailable');
+            await navigator.clipboard.writeText(value);
+            if (copyRequest.current !== request) return;
+            setCopyFeedback({ kind: 'success', label, message: 'Copied' });
+            copyTimer.current = window.setTimeout(() => setCopyFeedback(null), 1500);
+        } catch {
+            if (copyRequest.current !== request) return;
+            setCopyFeedback({ kind: 'fallback', label, message: value });
+        }
+    };
+
+    const copyTargets = [
+        ['Email', profile.email],
+        ['GitHub', profile.links.github],
+        ['LinkedIn', profile.links.linkedin],
+    ];
 
     return (
         <>
@@ -240,17 +267,34 @@ const HomeOverlay = ({ onPet, onTalk, petResponse }) => {
             <button aria-label={petResponse ? 'Signal received' : 'Greet companion'} className="secrets-pet" onClick={onPet} type="button">
                 <span><small>Unit-02</small>{petResponse ? 'Signal received' : 'Greet companion'}</span>
             </button>
-            <p className="secrets-role"><span>Creative developer</span>Available for work</p>
+            <div className="secrets-location-beacons">
+                {HOME_LOCATIONS.map(location => (
+                    <button data-location={location.id} key={location.id} onClick={() => onNavigate(location.id)} type="button">
+                        <span aria-hidden="true">◇</span>{location.label}
+                    </button>
+                ))}
+            </div>
             <div className="secrets-socials">
-                <a href={`mailto:${profile.email}`}>Email</a>
-                <a href={profile.links.github}>GitHub</a>
-                <a href={profile.links.linkedin}>LinkedIn</a>
+                {copyTargets.map(([label, value]) => (
+                    <button
+                        aria-label={`Copy ${label}`}
+                        key={label}
+                        onBlur={() => {
+                            if (copyFeedback?.label === label && copyFeedback.kind === 'fallback') setCopyFeedback(null);
+                        }}
+                        onClick={() => copyValue(label, value)}
+                        type="button"
+                    >
+                        {label}
+                        <span aria-live="polite" className={copyFeedback?.kind === 'fallback' ? 'is-fallback' : ''}>{copyFeedback?.label === label ? copyFeedback.message : ''}</span>
+                    </button>
+                ))}
             </div>
         </>
     );
 };
 
-const RobotDialogue = ({ onClose, onDiscover, reducedMotion }) => {
+const RobotDialogue = ({ onClose, reducedMotion }) => {
     const [activeQuestion, setActiveQuestion] = useState(0);
     const [answer, setAnswer] = useState(null);
     const answerText = answer === null ? '' : HOME_QUESTIONS[answer][1];
@@ -260,8 +304,7 @@ const RobotDialogue = ({ onClose, onDiscover, reducedMotion }) => {
     const chooseQuestion = useCallback(index => {
         setActiveQuestion(index);
         setAnswer(index);
-        onDiscover();
-    }, [onDiscover]);
+    }, []);
     const returnToQuestions = useCallback(() => {
         setAnswer(null);
     }, []);
@@ -403,22 +446,29 @@ const WorksOverlay = ({ onPreview, onSelect, selectedProject }) => {
     );
 };
 
-const AboutOverlay = () => (
-    <section className="secrets-about-panel">
-        <div>
-            <p className="secrets-kicker">About the operator</p>
-            <h1>{profile.name}</h1>
-            <p>{profile.intro}</p>
-            <p>{profile.note}</p>
-            <div className="secrets-about-links">
-                <a href={profile.resumeHref}>Download résumé</a>
-                <a href={`mailto:${profile.email}`}>Start a conversation</a>
-                <a href={profile.links.linkedin}>LinkedIn</a>
-                <a href={profile.links.github}>GitHub</a>
-            </div>
-        </div>
-    </section>
-);
+const LocationPanel = ({ section }) => {
+    const content = {
+        about: <HomeIntro />,
+        education: <EducationList showHeading={false} />,
+        experience: <WorkList showHeading={false} />,
+        skills: <SkillsList showHeading={false} />,
+    }[section];
+
+    return (
+        <section aria-label={section === 'experience' ? section : undefined} className={`secrets-info-panel secrets-info-panel--${section}`}>
+            <h2 className="secrets-location-title">{section}</h2>
+            <div>{content}</div>
+            {section === 'about' && (
+                <div className="secrets-about-links">
+                    <a href={profile.resumeHref}>Download résumé</a>
+                    <a href={`mailto:${profile.email}`}>Start a conversation</a>
+                    <a href={profile.links.linkedin}>LinkedIn</a>
+                    <a href={profile.links.github}>GitHub</a>
+                </div>
+            )}
+        </section>
+    );
+};
 
 const DEFAULT_GUESTS = [
     { name: 'Mira', note: 'The archive feels alive. Keep making careful things.' },
@@ -529,29 +579,6 @@ const Signbook = ({ onSelectionChange, selected }) => {
     );
 };
 
-const AboutDialogue = ({ onComplete, reducedMotion }) => {
-    const message = 'Let me tell you about the operator behind this signal.';
-    const line = useTypedLine(message, reducedMotion);
-
-    useEffect(() => {
-        const advance = event => {
-            if (event.key === 'Escape' || event.key === 'Enter') onComplete();
-        };
-        window.addEventListener('keydown', advance);
-        return () => window.removeEventListener('keydown', advance);
-    }, [onComplete]);
-
-    return (
-        <div className="secrets-about-dialogue">
-            <p className="secrets-location"><span>Location</span>Unit-01</p>
-            <button className="secrets-dialogue" onClick={onComplete} type="button">
-                <span>Unit-01</span>
-                {line}
-            </button>
-        </div>
-    );
-};
-
 const ProjectDetail = ({ imageUrl, onClose, project }) => (
     <section className="secrets-project-detail">
         <div>
@@ -592,24 +619,23 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
     const [section, setSection] = useState('home');
     const [selectedProject, setSelectedProject] = useState(() => projects.find(project => project.title === 'FlexFlow') || projects[0]);
     const [projectOpen, setProjectOpen] = useState(false);
-    const [unlocks, setUnlocks] = useState(() => {
+    const [visits, setVisits] = useState(() => {
         try {
-            const stored = JSON.parse(window.localStorage.getItem(UNLOCK_STORAGE_KEY) || '[]');
-            const validIds = new Set(ACHIEVEMENTS.map(([id]) => id));
-            return new Set(stored.filter(id => validIds.has(id)));
+            const stored = JSON.parse(window.localStorage.getItem(VISIT_STORAGE_KEY) || '[]');
+            return new Set(Array.isArray(stored) ? stored.filter(id => PERSISTED_VISITS.has(id)) : []);
         } catch {
             return new Set();
         }
     });
-    const unlocksRef = useRef(unlocks);
-    const returningVisitor = useRef(unlocks.size > 0);
-    const [unlockToast, setUnlockToast] = useState(null);
+    const visitsRef = useRef(visits);
+    const returningVisitor = useRef(visits.size > 0);
     const [settings, setSettings] = useState({ music: false, quality: 'auto', sound: true });
     const [companionReaction, setCompanionReaction] = useState(0);
     const [aboutRevealed, setAboutRevealed] = useState(false);
     const [archiveArrived, setArchiveArrived] = useState(true);
     const [archiveCue, setArchiveCue] = useState(false);
     const [aboutArrived, setAboutArrived] = useState(true);
+    const [infoArrived, setInfoArrived] = useState(true);
     const [talking, setTalking] = useState(false);
     const [signbookSelection, setSignbookSelection] = useState(0);
     const pointer = useRef([0, 0]);
@@ -617,7 +643,6 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
     const introDismissed = useRef(false);
     const mainRef = useRef(null);
     const experienceRef = useRef(null);
-    const unlockToastTimer = useRef(0);
 
     const focusInterface = useCallback(() => {
         window.requestAnimationFrame(() => mainRef.current?.focus());
@@ -629,7 +654,6 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
         return () => {
             document.title = title;
             window.clearTimeout(arrivalTimer.current);
-            window.clearTimeout(unlockToastTimer.current);
         };
     }, []);
 
@@ -638,7 +662,9 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
         window.clearTimeout(arrivalTimer.current);
         setArchiveArrived(true);
         setAboutArrived(true);
-    }, [reducedMotion]);
+        setInfoArrived(true);
+        if (section === 'about') setAboutRevealed(true);
+    }, [reducedMotion, section]);
 
     useEffect(() => {
         if (section !== 'works' || !archiveArrived || projectOpen) {
@@ -656,28 +682,22 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
         return () => window.clearTimeout(timer);
     }, [failed, ready]);
 
-    const unlock = useCallback(id => {
-        const achievement = ACHIEVEMENTS.find(([achievementId]) => achievementId === id);
-        if (!achievement || unlocksRef.current.has(id)) return;
-        const next = new Set([...unlocksRef.current, id]);
-        unlocksRef.current = next;
-        setUnlocks(next);
+    const recordVisit = useCallback(id => {
+        if (!PERSISTED_VISITS.has(id) || visitsRef.current.has(id)) return;
+        const next = new Set([...visitsRef.current, id]);
+        visitsRef.current = next;
+        setVisits(next);
         try {
-            window.localStorage.setItem(UNLOCK_STORAGE_KEY, JSON.stringify([...next]));
+            window.localStorage.setItem(VISIT_STORAGE_KEY, JSON.stringify([...next]));
         } catch {
-            // Storage can be unavailable in strict privacy modes. The session still tracks progress.
+            // Storage can be unavailable in strict privacy modes. The session still tracks visits.
         }
-        setUnlockToast(achievement[1]);
-        window.clearTimeout(unlockToastTimer.current);
-        unlockToastTimer.current = window.setTimeout(() => setUnlockToast(null), 2600);
     }, []);
 
     const handleReady = useCallback(() => {
         setReady(true);
-        unlock('scene');
-        const hour = new Date().getHours();
-        if (hour >= 20 || hour < 5) unlock('night');
-    }, [unlock]);
+        recordVisit('scene');
+    }, [recordVisit]);
 
     const handleSceneError = useCallback(() => {
         setFailed(true);
@@ -688,30 +708,40 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
         setTalking(false);
         setProjectOpen(false);
         setSection(next);
-        if (next === 'about') setAboutRevealed(failed);
+        if (next === 'about') setAboutRevealed(failed || reducedMotion);
         window.clearTimeout(arrivalTimer.current);
         if (next === 'works' && !reducedMotion) {
             setArchiveArrived(false);
             arrivalTimer.current = window.setTimeout(() => setArchiveArrived(true), 3400);
             setAboutArrived(true);
+            setInfoArrived(true);
         } else if (next === 'about' && !reducedMotion && !failed) {
             setAboutArrived(false);
             setArchiveArrived(true);
-            arrivalTimer.current = window.setTimeout(() => setAboutArrived(true), 3200);
+            setInfoArrived(true);
+            arrivalTimer.current = window.setTimeout(() => {
+                setAboutArrived(true);
+                setAboutRevealed(true);
+            }, 3200);
+        } else if (['experience', 'education', 'skills'].includes(next) && !reducedMotion && !failed) {
+            setArchiveArrived(true);
+            setAboutArrived(true);
+            setInfoArrived(false);
+            arrivalTimer.current = window.setTimeout(() => setInfoArrived(true), 1500);
         } else {
             setArchiveArrived(true);
             setAboutArrived(true);
+            setInfoArrived(true);
         }
-        if (next !== 'home') unlock(next);
+        recordVisit(next);
         playInterfaceTone(settings.sound, 460);
-    }, [failed, reducedMotion, settings.sound, unlock]);
+    }, [failed, recordVisit, reducedMotion, settings.sound]);
 
     const selectProject = useCallback(project => {
         setSelectedProject(project);
         setProjectOpen(true);
-        unlock('project');
         playInterfaceTone(settings.sound, 680);
-    }, [settings.sound, unlock]);
+    }, [settings.sound]);
 
     const closeProject = useCallback(() => {
         setProjectOpen(false);
@@ -726,9 +756,8 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
 
     const greetCompanion = useCallback(() => {
         setCompanionReaction(value => value + 1);
-        unlock('companion');
         playInterfaceTone(settings.sound, 880);
-    }, [settings.sound, unlock]);
+    }, [settings.sound]);
 
     const closeConversation = useCallback(() => {
         setTalking(false);
@@ -751,16 +780,31 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
         if (!root) return;
         root.style.setProperty(`--${actor}-x`, `${position.x}px`);
         root.style.setProperty(`--${actor}-y`, `${position.y}px`);
+        if (actor === 'dog') {
+            root.style.setProperty('--dog-hit-width', `${Math.round(110 * position.scale)}px`);
+            root.style.setProperty('--dog-hit-height', `${Math.round(90 * position.scale)}px`);
+        }
         root.dataset[`${actor}Position`] = `${Math.round(position.x)},${Math.round(position.y)}`;
+    }, []);
+
+    const handleFloorTarget = useCallback(position => {
+        if (!experienceRef.current) return;
+        experienceRef.current.dataset.floorTarget = `${position[0].toFixed(2)},${position[2].toFixed(2)}`;
+    }, []);
+
+    const handleBeaconPosition = useCallback((id, position) => {
+        const root = experienceRef.current;
+        if (!root) return;
+        root.style.setProperty(`--beacon-${id}-x`, `${position.x}px`);
+        root.style.setProperty(`--beacon-${id}-y`, `${position.y}px`);
     }, []);
 
     const continueWithoutScene = useCallback(() => {
         introDismissed.current = true;
         setFailed(true);
         setIntro(false);
-        unlock('home');
         focusInterface();
-    }, [focusInterface, unlock]);
+    }, [focusInterface]);
 
     const sceneProps = useMemo(() => ({
         assetManifest,
@@ -769,7 +813,9 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
         quality: settings.quality,
         intro,
         onActorPosition: handleActorPosition,
-        onHomeMove: () => unlock('home'),
+        onBeaconPosition: handleBeaconPosition,
+        onFloorTarget: handleFloorTarget,
+        onNavigate: navigate,
         onSignbookSelect: setSignbookSelection,
         onError: handleSceneError,
         onReady: handleReady,
@@ -783,7 +829,7 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
         signbookSelection: signbookSelection % DEFAULT_GUESTS.length,
         talking,
         visible,
-    }), [aboutRevealed, archiveArrived, assetManifest, captureUrls, companionReaction, handleActorPosition, handleReady, handleSceneError, intro, projectOpen, reducedMotion, section, selectedProject, settings.quality, signbookSelection, talking, unlock, visible]);
+    }), [aboutRevealed, archiveArrived, assetManifest, captureUrls, companionReaction, handleActorPosition, handleBeaconPosition, handleFloorTarget, handleReady, handleSceneError, intro, navigate, projectOpen, reducedMotion, section, selectedProject, settings.quality, signbookSelection, talking, visible]);
 
     return (
         <div
@@ -810,10 +856,11 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
             </a>
             {!failed && <div className="secrets-canvas-layer"><SecretsCanvas {...sceneProps} /></div>}
             {!ready && !failed && <LoadingScreen onContinue={continueWithoutScene} stalled={loadingStalled} />}
-            <Header inactive={intro && !failed} onNavigate={navigate} section={section} showSignbook={unlocks.has('works') && unlocks.has('about')} unlocks={unlocks} />
+            <Header inactive={intro && !failed} onNavigate={navigate} section={section} showSignbook={visits.has('works') && visits.has('about')} />
             <main id="secrets-interface" inert={intro && !failed ? true : undefined} ref={mainRef} tabIndex={-1}>
                 {section === 'home' && !projectOpen && !intro && !failed && !talking && (
                     <HomeOverlay
+                        onNavigate={navigate}
                         onPet={greetCompanion}
                         onTalk={() => setTalking(true)}
                         petResponse={companionReaction > 0}
@@ -822,7 +869,6 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
                 {section === 'home' && talking && !intro && !failed && (
                     <RobotDialogue
                         onClose={closeConversation}
-                        onDiscover={() => unlock('contacted')}
                         reducedMotion={reducedMotion}
                     />
                 )}
@@ -834,10 +880,8 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
                     />
                 )}
                 {archiveCue && <p aria-live="polite" className="secrets-archive-cue">Unit-01 // Archive link established.</p>}
-                {section === 'about' && aboutArrived && !aboutRevealed && (
-                    <AboutDialogue onComplete={() => setAboutRevealed(true)} reducedMotion={reducedMotion} />
-                )}
-                {section === 'about' && aboutArrived && aboutRevealed && <AboutOverlay />}
+                {section === 'about' && aboutArrived && aboutRevealed && <LocationPanel section="about" />}
+                {['experience', 'education', 'skills'].includes(section) && infoArrived && <LocationPanel section={section} />}
                 {section === 'signbook' && <Signbook onSelectionChange={setSignbookSelection} selected={signbookSelection} />}
                 {projectOpen && <ProjectDetail imageUrl={captureUrls[selectedProject.title]} onClose={closeProject} project={selectedProject} />}
                 {failed && (
@@ -847,8 +891,7 @@ const SecretsExperience = ({ assetManifest = secretsAssetManifest, captureUrls =
                     </>
                 )}
             </main>
-            <SoundControls inactive={intro && !failed} onChange={setSettings} onUnlock={unlock} settings={settings} />
-            {unlockToast && <p aria-live="polite" className="secrets-unlock-toast"><span>New signal recovered</span>{unlockToast}</p>}
+            <SoundControls inactive={intro && !failed} onChange={setSettings} settings={settings} />
             {intro && ready && !failed && <Intro onComplete={finishIntro} reducedMotion={reducedMotion} returning={returningVisitor.current} />}
         </div>
     );
