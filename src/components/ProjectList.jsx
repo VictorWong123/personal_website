@@ -30,21 +30,11 @@ const ProjectList = () => {
                 onClose={() => setSelectedProject(null)}
             />
             {showAll && (
-                <>
-                    <AllProjectsGrid
-                        projects={allProjects}
-                        onSelect={setSelectedProject}
-                    />
-                    <div className="view-all-row">
-                        <button
-                            type="button"
-                            className="text-button view-all-button"
-                            onClick={() => setShowAll(false)}
-                        >
-                            collapse
-                        </button>
-                    </div>
-                </>
+                <AllProjectsGrid
+                    projects={allProjects}
+                    onSelect={setSelectedProject}
+                    onCollapse={() => setShowAll(false)}
+                />
             )}
         </>
     );

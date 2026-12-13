@@ -8,7 +8,8 @@ const fanClasses = [
 ];
 
 const FeaturedProjects = ({ projects, onSelect }) => (
-    <section className="content-section" aria-label="Projects">
+    <section className="content-section" aria-labelledby="featured-projects-heading">
+        <h2 id="featured-projects-heading" className="relative top-4 sm:top-8">featured</h2>
         <div className="featured-projects">
             {projects.map((project, index) => (
                 <ProjectItem
