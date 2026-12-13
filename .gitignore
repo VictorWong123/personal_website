@@ -1,4 +1,5 @@
 node_modules/
+/dist/
 .tmp/
 vite.out.log
 vite.err.log

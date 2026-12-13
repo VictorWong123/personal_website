@@ -169,35 +169,3 @@ export const projects = [
         tech: ['JavaScript', 'HTML', 'CSS'],
     },
 ];
-
-export const notebookSections = [
-    {
-        id: 'contact',
-        type: 'contact',
-        pin: true,
-        pageNumber: '00',
-        eyebrow: '',
-        title: 'Contact information',
-        items: [
-            { label: 'Email', value: profile.email, href: `mailto:${profile.email}` },
-            { label: 'LinkedIn', value: 'linkedin.com/in/victorw12', href: profile.links.linkedin },
-            { label: 'GitHub', value: 'github.com/VictorWong123', href: profile.links.github },
-        ],
-    },
-    {
-        id: 'summary',
-        type: 'summary',
-        pageNumber: '01',
-        eyebrow: '',
-        title: profile.headline,
-        items: [profile.intro],
-    },
-    {
-        id: 'projects',
-        type: 'projects',
-        pageNumber: '02',
-        eyebrow: '',
-        title: 'Selected builds.',
-        items: projects.slice(0, 3),
-    },
-];

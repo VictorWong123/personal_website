@@ -6,7 +6,6 @@ import reactHooks from 'eslint-plugin-react-hooks';
 export default [
     {
         files: ['src/secrets/**/*.{js,jsx}'],
-        ignores: ['src/secrets/**/*.test.js'],
         languageOptions: {
             ecmaVersion: 'latest',
             globals: {
